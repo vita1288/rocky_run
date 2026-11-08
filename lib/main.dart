@@ -424,10 +424,7 @@ class _GameScreenState extends State<GameScreen>
                   ),
                 ),
               if (!playing)
-                IgnorePointer(
-                  ignoring: _game.state != GameState.over,
-                  child: _game.state == GameState.over ? _gameOverCard() : _titleCard(),
-                ),
+                _game.state == GameState.over ? _gameOverCard() : _titleCard(),
               Positioned(top: 0, right: 0, child: SafeArea(child: _cornerButtons(playing))),
             ],
           );
@@ -584,9 +581,12 @@ class _GameScreenState extends State<GameScreen>
 
   // ---------------- title / game-over cards ----------------
 
-  Widget _card({required List<Widget> children}) {
+  Widget _card({required List<Widget> children, VoidCallback? onTap}) {
     return Center(
-      child: Container(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Container(
         margin: const EdgeInsets.all(16),
         padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
         decoration: BoxDecoration(
@@ -595,6 +595,7 @@ class _GameScreenState extends State<GameScreen>
           border: Border.all(color: kAccent, width: 3),
         ),
         child: Column(mainAxisSize: MainAxisSize.min, children: children),
+        ),
       ),
     );
   }
@@ -624,7 +625,7 @@ class _GameScreenState extends State<GameScreen>
   }
 
   Widget _titleCard() {
-    return _card(children: [
+    return _card(onTap: _press, children: [
       FittedBox(
           fit: BoxFit.scaleDown, child: gameLabel('ROCKY RUN', 40, color: kPeach)),
       const SizedBox(height: 8),
@@ -638,10 +639,26 @@ class _GameScreenState extends State<GameScreen>
               tr('TAP TO START', 'KETUK UNTUK MULAI')),
           20,
           color: kGold),
-      const SizedBox(height: 4),
-      gameLabel(tr('?  How to Play   •   ⚙  Settings', '?  Cara Bermain   •   ⚙  Pengaturan'),
-          13,
-          color: Colors.white70),
+      const SizedBox(height: 10),
+      Wrap(
+        spacing: 10,
+        runSpacing: 8,
+        alignment: WrapAlignment.center,
+        children: [
+          OutlinedButton.icon(
+            onPressed: _openHowToPlay,
+            style: outlinedOnDark,
+            icon: const Icon(Icons.help_outline, size: 18),
+            label: Text(tr('How to Play', 'Cara Bermain')),
+          ),
+          OutlinedButton.icon(
+            onPressed: _openSettings,
+            style: outlinedOnDark,
+            icon: const Icon(Icons.settings, size: 18),
+            label: Text(tr('Settings', 'Pengaturan')),
+          ),
+        ],
+      ),
     ]);
   }
 
