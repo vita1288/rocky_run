@@ -962,7 +962,9 @@ class _GameScreenState extends State<GameScreen>
                 else if (platform == 'android')
                   step(Icons.more_vert, tr('Chrome menu (⋮) → "Add to Home screen" / "Install app"',
                       'Menu Chrome (⋮) → "Tambahkan ke Layar utama" / "Instal aplikasi"')),
-                if (platform == 'android') ...[
+                // APK for every non-iPhone visitor (a PC visitor may want the
+                // link for their phone, e.g. from LinkedIn / a portfolio).
+                if (platform != 'ios') ...[
                   const SizedBox(height: 10),
                   SizedBox(
                     width: double.infinity,
