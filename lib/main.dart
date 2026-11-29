@@ -443,6 +443,17 @@ class _GameScreenState extends State<GameScreen>
       _resume(); // the tap only continues; it doesn't also jump
       return;
     }
+    // Taps only jump during a run. On the title and game-over screens a tap
+    // does nothing: only the PLAY / RUN AGAIN buttons open the next page.
+    if (_game.state == GameState.playing) _game.jump();
+  }
+
+  /// Space / Enter on the title or game-over screen = the PLAY button.
+  void _keyPlay() {
+    if (_paused) {
+      _resume();
+      return;
+    }
     switch (_game.state) {
       case GameState.playing:
         _game.jump();
@@ -484,7 +495,7 @@ class _GameScreenState extends State<GameScreen>
         k == LogicalKeyboardKey.arrowUp ||
         k == LogicalKeyboardKey.keyW;
     if (!isJumpKey) return KeyEventResult.ignored;
-    if (event is KeyDownEvent) _press();
+    if (event is KeyDownEvent) _keyPlay();
     if (event is KeyUpEvent) _release();
     return KeyEventResult.handled;
   }
@@ -830,7 +841,7 @@ class _GameScreenState extends State<GameScreen>
   }
 
   Widget _titleCard() {
-    return _card(onTap: _press, children: [
+    return _card(children: [
       FittedBox(
           fit: BoxFit.scaleDown, child: gameLabel('ROCKY RUN', 40, color: kPeach)),
       const SizedBox(height: 8),
@@ -845,11 +856,10 @@ class _GameScreenState extends State<GameScreen>
         icon: const Icon(Icons.play_arrow_rounded, size: 30),
         label: Text(tr('PLAY', 'MAIN')),
       ),
-      const SizedBox(height: 6),
-      gameLabel(
-          ctl(tr('or press Space', 'atau tekan Spasi'), tr('or tap anywhere', 'atau ketuk di mana saja')),
-          13,
-          color: Colors.white70),
+      if (!isTouchDevice) ...[
+        const SizedBox(height: 6),
+        gameLabel(tr('or press Space', 'atau tekan Spasi'), 13, color: Colors.white70),
+      ],
       const SizedBox(height: 10),
       Wrap(
         spacing: 10,
