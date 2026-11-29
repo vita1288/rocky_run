@@ -17,6 +17,7 @@ class SettingsPage extends StatefulWidget {
     required this.onSave,
     required this.onSignIn,
     required this.onSignOut,
+    required this.onSwitchAccount,
     required this.onDeleteAccount,
   });
 
@@ -25,6 +26,7 @@ class SettingsPage extends StatefulWidget {
   final VoidCallback onSave; // persist audio + language
   final Future<bool> Function() onSignIn;
   final Future<void> Function() onSignOut;
+  final Future<bool> Function() onSwitchAccount;
   final Future<bool> Function() onDeleteAccount;
 
   @override
@@ -66,6 +68,12 @@ class _SettingsPageState extends State<SettingsPage> {
   Future<void> _signOut() async {
     await widget.onSignOut();
     if (mounted) setState(() {});
+  }
+
+  Future<void> _switchAccount() async {
+    setState(() => _busy = true);
+    await widget.onSwitchAccount();
+    if (mounted) setState(() => _busy = false);
   }
 
   Future<void> _confirmDelete() async {
@@ -379,18 +387,30 @@ class _SettingsPageState extends State<SettingsPage> {
                   spacing: 8,
                   runSpacing: 4,
                   children: [
+                    FilledButton.icon(
+                      onPressed: _busy ? null : _switchAccount,
+                      style: accentFilled,
+                      icon: const Icon(Icons.swap_horiz_rounded, size: 18),
+                      label: Text(tr('Switch account', 'Ganti akun')),
+                    ),
                     OutlinedButton.icon(
                       onPressed: _busy ? null : _signOut,
                       icon: const Icon(Icons.logout, size: 18),
                       label: Text(tr('Sign out', 'Keluar')),
                     ),
-                    TextButton.icon(
-                      onPressed: _busy ? null : _confirmDelete,
-                      style: TextButton.styleFrom(foregroundColor: const Color(0xFFD9434B)),
-                      icon: const Icon(Icons.delete_forever_outlined, size: 18),
-                      label: Text(tr('Delete account', 'Hapus akun')),
-                    ),
                   ],
+                ),
+                const SizedBox(height: 6),
+                // Required by Google Play for apps with sign-in; kept small.
+                TextButton(
+                  onPressed: _busy ? null : _confirmDelete,
+                  style: TextButton.styleFrom(
+                    foregroundColor: Colors.black45,
+                    padding: EdgeInsets.zero,
+                    minimumSize: const Size(0, 28),
+                    textStyle: const TextStyle(fontSize: 12, decoration: TextDecoration.underline),
+                  ),
+                  child: Text(tr('Delete my account & cloud data', 'Hapus akun & data cloud saya')),
                 ),
               ],
             ),

@@ -326,7 +326,18 @@ class _GameScreenState extends State<GameScreen>
     try {
       await CloudSave.signOut();
     } catch (_) {}
+    _toast(tr('Signed out. Your best score stays on this device.',
+        'Sudah keluar. Skor terbaik tetap tersimpan di perangkat ini.'));
     if (mounted) setState(() {});
+  }
+
+  /// Sign out, then open Google's account chooser to pick another account.
+  Future<bool> _switchAccount() async {
+    try {
+      await CloudSave.signOut();
+    } catch (_) {}
+    if (mounted) setState(() {});
+    return _signIn();
   }
 
   Future<bool> _deleteAccount() async {
@@ -400,6 +411,7 @@ class _GameScreenState extends State<GameScreen>
           onSave: _saveSettings,
           onSignIn: _signIn,
           onSignOut: _signOut,
+          onSwitchAccount: _switchAccount,
           onDeleteAccount: _deleteAccount,
         ),
       ),
@@ -878,7 +890,7 @@ class _GameScreenState extends State<GameScreen>
             icon: const Icon(Icons.cloud_upload_outlined, size: 20),
             label: Text(tr('Save progress with Google', 'Simpan progres dengan Google')),
           )
-        else
+        else ...[
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -893,6 +905,25 @@ class _GameScreenState extends State<GameScreen>
               ),
             ],
           ),
+          Wrap(
+            spacing: 4,
+            alignment: WrapAlignment.center,
+            children: [
+              TextButton.icon(
+                onPressed: _switchAccount,
+                style: TextButton.styleFrom(foregroundColor: kPeach),
+                icon: const Icon(Icons.swap_horiz_rounded, size: 18),
+                label: Text(tr('Switch account', 'Ganti akun')),
+              ),
+              TextButton.icon(
+                onPressed: _signOut,
+                style: TextButton.styleFrom(foregroundColor: Colors.white70),
+                icon: const Icon(Icons.logout_rounded, size: 18),
+                label: Text(tr('Sign out', 'Keluar')),
+              ),
+            ],
+          ),
+        ],
       ],
       if (kIsWeb && !installIsStandalone()) ...[
         const SizedBox(height: 10),
