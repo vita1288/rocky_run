@@ -10,6 +10,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 
 import 'firebase_options.dart';
 import 'web_install.dart';
@@ -55,6 +56,36 @@ class CloudSave {
     return u.email ?? '';
   }
 
+  /// "Web client" OAuth ID of the Firebase project: Android's native Google
+  /// sign-in uses it to issue the ID token that Firebase accepts.
+  static const _webClientId =
+      '923308754868-9n4478mhcmlpng6qgipqh1c74jafj9ut.apps.googleusercontent.com';
+  static bool _googleReady = false;
+
+  static Future<void> _initGoogle() async {
+    if (_googleReady) return;
+    await GoogleSignIn.instance.initialize(serverClientId: _webClientId);
+    _googleReady = true;
+  }
+
+  /// Android: the system Google account picker (no browser tab, so it works
+  /// on phones whose browser keeps storage separate). Null if cancelled.
+  static Future<UserCredential?> _nativeGoogleCredential({User? reauth}) async {
+    await _initGoogle();
+    final GoogleSignInAccount account;
+    try {
+      account = await GoogleSignIn.instance.authenticate();
+    } on GoogleSignInException catch (e) {
+      if (e.code == GoogleSignInExceptionCode.canceled) return null;
+      rethrow;
+    }
+    final idToken = account.authentication.idToken;
+    if (idToken == null) throw StateError('Google returned no ID token');
+    final cred = GoogleAuthProvider.credential(idToken: idToken);
+    if (reauth != null) return reauth.reauthenticateWithCredential(cred);
+    return FirebaseAuth.instance.signInWithCredential(cred);
+  }
+
   static GoogleAuthProvider get _provider =>
       GoogleAuthProvider()..setCustomParameters({'prompt': 'select_account'});
 
@@ -63,7 +94,7 @@ class CloudSave {
   static Future<User?> signIn() async {
     if (!available) return null;
     final auth = FirebaseAuth.instance;
-    if (!kIsWeb) return (await auth.signInWithProvider(_provider)).user;
+    if (!kIsWeb) return (await _nativeGoogleCredential())?.user;
     // Phones and home-screen apps: a full-page redirect is the reliable way
     // (pop-ups are blocked there). The game reloads signed in.
     final mobile = installPlatform() != 'desktop' || installIsStandalone();
@@ -89,6 +120,13 @@ class CloudSave {
   static Future<void> signOut() async {
     if (!available) return;
     await FirebaseAuth.instance.signOut();
+    if (!kIsWeb) {
+      // also forget the picked Google account, so "Switch account" asks again
+      try {
+        await _initGoogle();
+        await GoogleSignIn.instance.signOut();
+      } catch (_) {}
+    }
   }
 
   static DocumentReference<Map<String, dynamic>>? get _doc {
@@ -165,7 +203,7 @@ class CloudSave {
       if (kIsWeb) {
         await u.reauthenticateWithPopup(_provider);
       } else {
-        await u.reauthenticateWithProvider(_provider);
+        if (await _nativeGoogleCredential(reauth: u) == null) return;
       }
       await u.delete();
     }
