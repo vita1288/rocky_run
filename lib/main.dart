@@ -291,7 +291,11 @@ class _GameScreenState extends State<GameScreen>
       _game.highScore = best;
       await _prefs?.setInt(_kHighScore, best);
       await _prefs?.setString(_kBestOwner, uid);
-      if (best > cloud) await CloudSave.saveBest(best);
+      if (best > cloud) {
+        await CloudSave.saveBest(best);
+      } else {
+        await CloudSave.refreshName();
+      }
     } catch (e) {
       debugPrint('Cloud sync failed: $e');
     }

@@ -83,7 +83,19 @@ class CloudSave {
     if (idToken == null) throw StateError('Google returned no ID token');
     final cred = GoogleAuthProvider.credential(idToken: idToken);
     if (reauth != null) return reauth.reauthenticateWithCredential(cred);
-    return FirebaseAuth.instance.signInWithCredential(cred);
+    final result = await FirebaseAuth.instance.signInWithCredential(cred);
+    // The ID token doesn't always carry the name: take it from the picked
+    // Google account so the game and leaderboard show the real name.
+    final user = result.user;
+    final googleName = account.displayName;
+    if (user != null && (user.displayName ?? '').trim().isEmpty &&
+        googleName != null && googleName.trim().isNotEmpty) {
+      try {
+        await user.updateDisplayName(googleName);
+        await user.reload();
+      } catch (_) {}
+    }
+    return result;
   }
 
   static GoogleAuthProvider get _provider =>
@@ -150,6 +162,19 @@ class CloudSave {
     await d.set({
       'bestScore': best,
       // first name only, shown on the leaderboard
+      'name': _leaderName,
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+  }
+
+  /// Updates the leaderboard name if it changed (e.g. saved as "Player"
+  /// before the Google name was known).
+  static Future<void> refreshName() async {
+    final d = _doc;
+    if (d == null) return;
+    final snap = await d.get();
+    if (!snap.exists || snap.data()?['name'] == _leaderName) return;
+    await d.set({
       'name': _leaderName,
       'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));

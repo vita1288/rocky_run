@@ -130,7 +130,12 @@ class GameAudio {
     final v = (volume * sfxVolume).clamp(0.0, 1.0);
     if (kIsWeb && webSfxPlay(name, v)) return; // instant, no stutter
     try {
-      if (kIsWeb && !_ready.contains(name)) {
+      if (!kIsWeb) {
+        // Android / Windows low-latency players (SoundPool): play the asset
+        // directly. SoundPool keeps it loaded, so this is instant, while
+        // "seek + resume" is not supported in this mode and stayed silent.
+        await p.play(AssetSource('audio/$name.wav'), volume: v);
+      } else if (!_ready.contains(name)) {
         // Not loaded yet (browser held back the preload): load + play once,
         // inside the tap. After this the file stays loaded in the player.
         await p.play(AssetSource('audio/$name.wav'), volume: v);
