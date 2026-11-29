@@ -1,32 +1,38 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../cloud_save.dart';
 import '../game_audio.dart';
 import '../strings.dart';
 import '../ui/art_icon.dart';
 import '../ui/style.dart';
 
-/// Full-screen Settings page: sound levels, language, best score, about.
+/// Full-screen Settings page: sound levels, language, best score,
+/// Google account (when cloud save is set up), about.
 class SettingsPage extends StatefulWidget {
   const SettingsPage({
     super.key,
     required this.audio,
     required this.bestScore,
     required this.onSave,
-    required this.onClearBest,
+    required this.onSignIn,
+    required this.onSignOut,
+    required this.onDeleteAccount,
   });
 
   final GameAudio audio;
   final int bestScore;
   final VoidCallback onSave; // persist audio + language
-  final Future<void> Function() onClearBest;
+  final Future<bool> Function() onSignIn;
+  final Future<void> Function() onSignOut;
+  final Future<bool> Function() onDeleteAccount;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
 }
 
 class _SettingsPageState extends State<SettingsPage> {
-  late int _best = widget.bestScore;
+  late final int _best = widget.bestScore;
 
   GameAudio get _audio => widget.audio;
   double get _music => _audio.bgmOn ? _audio.bgmVolume : 0;
@@ -49,13 +55,29 @@ class _SettingsPageState extends State<SettingsPage> {
     widget.onSave();
   }
 
-  Future<void> _confirmClearBest() async {
+  bool _busy = false; // a sign-in / delete is in progress
+
+  Future<void> _signIn() async {
+    setState(() => _busy = true);
+    await widget.onSignIn();
+    if (mounted) setState(() => _busy = false);
+  }
+
+  Future<void> _signOut() async {
+    await widget.onSignOut();
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _confirmDelete() async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(tr('Clear best score?', 'Hapus skor terbaik?')),
-        content: Text(tr('Your best score ($_best) will be set back to 0.',
-            'Skor terbaikmu ($_best) akan kembali ke 0.')),
+        title: Text(tr('Delete your account?', 'Hapus akunmu?')),
+        content: Text(tr(
+            'Your saved progress and leaderboard entry will be deleted from the cloud. '
+                'This can\'t be undone. Your best score on this device stays.',
+            'Progres tersimpan dan namamu di papan peringkat akan dihapus dari cloud. '
+                'Tidak bisa dibatalkan. Skor terbaik di perangkat ini tetap ada.')),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -64,15 +86,15 @@ class _SettingsPageState extends State<SettingsPage> {
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
             style: FilledButton.styleFrom(backgroundColor: const Color(0xFFD9434B)),
-            child: Text(tr('Clear', 'Hapus')),
+            child: Text(tr('Delete', 'Hapus')),
           ),
         ],
       ),
     );
-    if (ok == true) {
-      await widget.onClearBest();
-      setState(() => _best = 0);
-    }
+    if (ok != true) return;
+    setState(() => _busy = true);
+    await widget.onDeleteAccount();
+    if (mounted) setState(() => _busy = false);
   }
 
   void _back() {
@@ -116,6 +138,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         _soundCard(),
                         _languageCard(),
                         _bestCard(),
+                        if (CloudSave.available) _accountCard(),
                         _aboutCard(),
                       ];
                       return SingleChildScrollView(
@@ -306,15 +329,71 @@ class _SettingsPageState extends State<SettingsPage> {
                   fontSize: 30,
                   fontWeight: FontWeight.w900,
                   fontFeatures: [FontFeature.tabularFigures()])),
-          const Spacer(),
-          TextButton.icon(
-            onPressed: _best > 0 ? _confirmClearBest : null,
-            style: TextButton.styleFrom(foregroundColor: const Color(0xFFD9434B)),
-            icon: const Icon(Icons.delete_outline),
-            label: Text(tr('Clear', 'Hapus')),
-          ),
         ],
       ),
+    );
+  }
+
+  Widget _accountCard() {
+    final user = CloudSave.user;
+    return _card(
+      icon: Icons.account_circle,
+      title: tr('Account', 'Akun'),
+      child: user == null
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                    tr('Sign in to keep your best score on any phone or browser and join the leaderboard.',
+                        'Masuk untuk menyimpan skor terbaik di HP atau browser mana pun dan ikut papan peringkat.'),
+                    style: const TextStyle(color: kInk, fontSize: 14)),
+                const SizedBox(height: 10),
+                FilledButton.icon(
+                  onPressed: _busy ? null : _signIn,
+                  style: accentFilled,
+                  icon: const Icon(Icons.login),
+                  label: Text(tr('Sign in with Google', 'Masuk dengan Google')),
+                ),
+              ],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(children: [
+                  const Icon(Icons.cloud_done, color: Color(0xFF29A8E0), size: 20),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(user.email ?? CloudSave.displayName,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            color: kInk, fontSize: 15, fontWeight: FontWeight.w700)),
+                  ),
+                ]),
+                const SizedBox(height: 4),
+                Text(
+                    tr('Leaderboard name: ${CloudSave.displayName}',
+                        'Nama di papan peringkat: ${CloudSave.displayName}'),
+                    style: const TextStyle(color: Colors.black54, fontSize: 13)),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: _busy ? null : _signOut,
+                      icon: const Icon(Icons.logout, size: 18),
+                      label: Text(tr('Sign out', 'Keluar')),
+                    ),
+                    TextButton.icon(
+                      onPressed: _busy ? null : _confirmDelete,
+                      style: TextButton.styleFrom(foregroundColor: const Color(0xFFD9434B)),
+                      icon: const Icon(Icons.delete_forever_outlined, size: 18),
+                      label: Text(tr('Delete account', 'Hapus akun')),
+                    ),
+                  ],
+                ),
+              ],
+            ),
     );
   }
 
@@ -333,10 +412,10 @@ class _SettingsPageState extends State<SettingsPage> {
       title: tr('About', 'Tentang'),
       child: Column(
         children: [
-          line(Icons.pets, 'Rocky Run  v1.0'),
-          line(Icons.brush, tr('Created by Jovita', 'Dibuat oleh Jovita')),
+          line(Icons.pets, 'Rocky Run  v1.1'),
+          line(Icons.brush, tr('Created by Vitashopper', 'Dibuat oleh Vitashopper')),
           line(Icons.music_note,
-              tr('Original chiptune music & sounds', 'Musik & suara chiptune orisinal')),
+              tr('Original music & sound effects', 'Musik & efek suara orisinal')),
           line(Icons.flutter_dash, tr('Built with Flutter', 'Dibuat dengan Flutter')),
         ],
       ),

@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Get Rocky Run – free endless runner</title>
+  <meta name="description" content="Play Rocky Run in your browser, install it as an app, or download the Android APK. Free, no ads. Created by Vitashopper.">
+  <meta name="theme-color" content="#3A1C14">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/png" href="favicon.png?v=4">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+           color: #fff; background: linear-gradient(#3A1C14, #5A2618); min-height: 100vh; }
+    main { max-width: 520px; margin: 0 auto; padding: 32px 20px 40px; text-align: center; }
+    img.icon { width: 112px; height: 112px; border-radius: 26px;
+               box-shadow: 0 6px 0 #a8492c, 0 14px 30px rgba(0,0,0,.4); }
+    h1 { color: #FFB38F; font-size: 2rem; margin: 18px 0 4px; letter-spacing: 1px; }
+    p.sub { color: #f3d6c8; margin: 0 0 24px; }
+    .btn { display: flex; align-items: center; justify-content: center; gap: 10px;
+           width: 100%; padding: 15px 18px; margin: 10px 0; border-radius: 16px;
+           font-size: 1.05rem; font-weight: 800; text-decoration: none; border: 0; cursor: pointer; }
+    .play { background: #4CC26A; color: #fff; box-shadow: 0 5px 0 #1E6B33; font-size: 1.25rem; }
+    .install { background: #E8714A; color: #fff; box-shadow: 0 5px 0 #7A2E16; }
+    .apk { background: #fff; color: #3A1E14; box-shadow: 0 5px 0 #c9b2a6; }
+    .card { background: rgba(43,23,18,.85); border: 2px solid #E8714A; border-radius: 18px;
+            padding: 16px 18px; margin-top: 18px; text-align: left; }
+    .card h2 { margin: 0 0 8px; font-size: 1.05rem; color: #FFE066; }
+    .card ol { margin: 0; padding-left: 20px; line-height: 1.7; color: #f3d6c8; }
+    .hidden { display: none; }
+    .note { color: #d9b8a8; font-size: .85rem; margin-top: 6px; }
+    footer { margin-top: 28px; color: #d9b8a8; font-size: .85rem; }
+    footer a { color: #FFB38F; }
+  </style>
+</head>
+<body>
+<main>
+  <img class="icon" src="icons/Icon-512.png" alt="Rocky Run icon">
+  <h1>ROCKY RUN</h1>
+  <p class="sub">Help Rocky the red toy poodle dodge rocks, grab bones and top the leaderboard. Free, no ads.</p>
+
+  <a class="btn play" href="/">▶ Play now in your browser</a>
+
+  <button id="install" class="btn install hidden">📲 Install app (1 tap)</button>
+
+  <div id="android" class="hidden">
+    <a class="btn apk" href="/rocky-run.apk" download>🤖 Download APK for Android</a>
+    <p class="note">After downloading, open the file. If Android asks, allow "Install unknown apps" for your browser.</p>
+  </div>
+
+  <div id="ios" class="card hidden">
+    <h2>iPhone / iPad: add to Home Screen</h2>
+    <ol>
+      <li>Open this page in <b>Safari</b></li>
+      <li>Tap the <b>Share</b> button (square with arrow)</li>
+      <li>Choose <b>Add to Home Screen</b>, then <b>Add</b></li>
+      <li>Open Rocky Run from your Home Screen – full screen, like an app</li>
+    </ol>
+  </div>
+
+  <div id="desktop" class="card hidden">
+    <h2>On a computer</h2>
+    <ol>
+      <li>Play right in the browser with the button above, or</li>
+      <li>In Chrome or Edge, click the <b>install</b> icon in the address bar</li>
+      <li>Android phone? Open this page on the phone to get the APK</li>
+    </ol>
+  </div>
+
+  <footer>Created by Vitashopper · <a href="/privacy.html">Privacy policy</a></footer>
+</main>
+<script>
+  (function () {
+    var ua = navigator.userAgent || '';
+    var ios = /iphone|ipad|ipod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    var android = /android/i.test(ua);
+    document.getElementById(ios ? 'ios' : android ? 'android' : 'desktop').classList.remove('hidden');
+    if (!ios && !android) document.getElementById('android').classList.remove('hidden');
+
+    var deferred = null, btn = document.getElementById('install');
+    window.addEventListener('beforeinstallprompt', function (e) {
+      e.preventDefault();
+      deferred = e;
+      btn.classList.remove('hidden');
+    });
+    btn.addEventListener('click', function () {
+      if (!deferred) return;
+      deferred.prompt();
+      deferred.userChoice.finally(function () { deferred = null; btn.classList.add('hidden'); });
+    });
+  })();
+</script>
+</body>
+</html>

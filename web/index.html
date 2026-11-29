@@ -3,7 +3,7 @@
 <head>
   <!--
     Base path placeholder, replaced by `flutter build web --base-href`.
-    Netlify: build without --base-href (uses "/").
+    Vercel: build without --base-href (uses "/").
   -->
   <base href="$FLUTTER_BASE_HREF">
 
@@ -11,7 +11,7 @@
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <!-- Phones: no zoom, use the full screen including the notch area -->
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-  <meta name="description" content="Rocky Run: help Rocky the red toy poodle dodge the rocks. Created by Jovita.">
+  <meta name="description" content="Rocky Run: help Rocky the red toy poodle dodge the rocks. Created by Vitashopper.">
   <meta name="theme-color" content="#3A1C14">
 
   <!-- iOS: "Add to Home Screen" opens full screen like an app -->
@@ -131,6 +131,40 @@
       return { load: load, play: play };
     })();
     window.rrOnVisibility = null; // set by the game (lib/web_sfx_web.dart)
+  </script>
+  <script>
+    // Install as an app: PWA prompt (Android / desktop Chrome, Edge) and
+    // platform detection for the "Get the app" button (lib/web_install_web.dart).
+    window.rrInstall = (function () {
+      var deferred = null;
+      window.addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault();          // show it from our own button instead
+        deferred = e;
+      });
+      window.addEventListener('appinstalled', function () { deferred = null; });
+      function standalone() {
+        return (window.matchMedia && matchMedia('(display-mode: standalone)').matches) ||
+               (window.matchMedia && matchMedia('(display-mode: fullscreen)').matches) ||
+               window.navigator.standalone === true;
+      }
+      function platform() {
+        var ua = navigator.userAgent || '';
+        if (/android/i.test(ua)) return 'android';
+        if (/iphone|ipad|ipod/i.test(ua) ||
+            (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) return 'ios';
+        return 'desktop';
+      }
+      function canPrompt() { return deferred !== null; }
+      function prompt() {
+        if (!deferred) return false;
+        deferred.prompt();
+        deferred.userChoice.finally(function () { deferred = null; });
+        return true;
+      }
+      function open(url) { window.location.href = url; }
+      return { standalone: standalone, platform: platform, canPrompt: canPrompt,
+               prompt: prompt, open: open };
+    })();
   </script>
 </head>
 <body>

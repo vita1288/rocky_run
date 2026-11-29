@@ -52,3 +52,6 @@ key.properties
 **/key.properties
 *.jks
 *.keystore
+
+# One-click build output (tools/build_release.ps1)
+/release/

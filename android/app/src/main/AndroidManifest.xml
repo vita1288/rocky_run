@@ -1,4 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Optional Google sign-in, cloud save and leaderboard (Firebase) -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application
         android:label="Rocky Run"
         android:name="${applicationName}"

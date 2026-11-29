@@ -1,11 +1,13 @@
 {
     "name": "Rocky Run",
     "short_name": "Rocky Run",
-    "start_url": ".",
+    "id": "/",
+    "start_url": "/",
+    "scope": "/",
     "display": "fullscreen",
     "background_color": "#3A1C14",
     "theme_color": "#3A1C14",
-    "description": "Rocky Run: help Rocky the red toy poodle dodge the rocks. Created by Jovita.",
+    "description": "Rocky Run: help Rocky the red toy poodle dodge the rocks. Created by Vitashopper.",
     "orientation": "any",
     "prefer_related_applications": false,
     "icons": [

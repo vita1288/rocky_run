@@ -2,9 +2,10 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
+import '../game.dart';
 import '../painters.dart';
 
-enum ArtKind { poodle, rock, bone }
+enum ArtKind { poodle, rock, bone, bird, heart, shield, magnet }
 
 /// Small illustration drawn with the game's own art (Rocky, a rock, a bone).
 /// [time] drives the animation (running legs, bobbing bone).
@@ -50,7 +51,26 @@ class _ArtIconPainter extends CustomPainter {
       case ArtKind.bone:
         GamePainter.drawBone(canvas,
             Offset(size.width / 2, size.height / 2 + sin(time * 4) * 3), time, 0);
+      case ArtKind.bird:
+        GamePainter.drawBird(canvas,
+            Offset(size.width / 2, size.height / 2 + sin(time * 3) * 3), time * 14);
+      case ArtKind.heart:
+        _power(canvas, size, PowerKind.heart);
+      case ArtKind.shield:
+        _power(canvas, size, PowerKind.shield);
+      case ArtKind.magnet:
+        _power(canvas, size, PowerKind.magnet);
     }
+  }
+
+  void _power(Canvas canvas, Size size, PowerKind kind) {
+    // The bubble is ~60 units wide with its glow; fit it to the box.
+    final k = size.height / 60;
+    canvas.save();
+    canvas.translate(size.width / 2, size.height / 2);
+    canvas.scale(k);
+    GamePainter.drawPowerUp(canvas, Offset.zero, kind, time);
+    canvas.restore();
   }
 
   @override

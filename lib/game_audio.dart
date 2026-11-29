@@ -16,6 +16,9 @@ class GameAudio {
     'game_over',
     'bark',
     'hurt',
+    'powerup',
+    'smash',
+    'combo',
   ];
 
   final AudioPlayer _bgm = AudioPlayer(playerId: 'bgm');
