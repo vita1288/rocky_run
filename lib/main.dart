@@ -60,6 +60,8 @@ class _GameScreenState extends State<GameScreen>
   static const _kBgmVol = 'rocky_run_bgm_volume';
   static const _kSfxVol = 'rocky_run_sfx_volume';
   static const _kLangId = 'rocky_run_lang_id';
+  // Which Google account earned the best score saved on this device.
+  static const _kBestOwner = 'rocky_run_best_owner';
 
   final RockyRunGame _game = RockyRunGame();
   final GameAudio _audio = GameAudio();
@@ -94,8 +96,7 @@ class _GameScreenState extends State<GameScreen>
       // Already signed in from an earlier visit: pull the cloud best score.
       // (not awaited: a slow network must never hold up the game)
       if (CloudSave.user != null) _syncBest();
-      // How to Play opens every time the game starts.
-      if (mounted) _openHowToPlay();
+      // The title screen shows first; only the PLAY button opens How to Play.
     });
   }
 
@@ -275,14 +276,22 @@ class _GameScreenState extends State<GameScreen>
 
   // ---------------- Google sign-in / cloud best score ----------------
 
-  /// Keeps the higher of the phone's and the cloud's best score on both.
+  /// Syncs the best score with the signed-in account.
+  /// The device's best is only merged into the account that earned it (or
+  /// into the first account after playing signed out). Switching to another
+  /// Google account on the same device must never copy a score across.
   Future<void> _syncBest() async {
+    final uid = CloudSave.user?.uid;
+    if (uid == null) return;
     try {
       final cloud = await CloudSave.loadBest();
-      final best = max(cloud, _game.highScore);
+      final owner = _prefs?.getString(_kBestOwner);
+      final localCounts = owner == null || owner == uid;
+      final best = localCounts ? max(cloud, _game.highScore) : cloud;
       _game.highScore = best;
       await _prefs?.setInt(_kHighScore, best);
-      if (best != cloud) await CloudSave.saveBest(best);
+      await _prefs?.setString(_kBestOwner, uid);
+      if (best > cloud) await CloudSave.saveBest(best);
     } catch (e) {
       debugPrint('Cloud sync failed: $e');
     }
