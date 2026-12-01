@@ -114,14 +114,19 @@ class SceneTheme {
   /// Theme for a score: each world lasts [RockyRunGame.zoneLength] points and
   /// fades into the next over its last 12%.
   static SceneTheme forScore(int score) {
+    final (a, b, t) = blendFor(score);
+    return t == 0 ? worlds[a] : lerp(worlds[a], worlds[b], t);
+  }
+
+  /// The two worlds being blended and how far (0 = all [a], 1 = all [b]).
+  static (int a, int b, double t) blendFor(int score) {
     const len = RockyRunGame.zoneLength;
     final zone = score ~/ len;
     final f = (score % len) / len;
-    final a = worlds[zone % worlds.length];
-    if (f < 0.88) return a;
-    final b = worlds[(zone + 1) % worlds.length];
+    final a = zone % worlds.length;
+    if (f < 0.88) return (a, a, 0.0);
     final t = (f - 0.88) / 0.12;
-    return lerp(a, b, t * t * (3 - 2 * t)); // smoothstep
+    return (a, (a + 1) % worlds.length, t * t * (3 - 2 * t)); // smoothstep
   }
 }
 
@@ -176,20 +181,28 @@ class GamePainter extends CustomPainter {
   GamePainter(this.game, {Listenable? repaint}) : super(repaint: repaint);
   final RockyRunGame game;
 
+  /// Lighter drawing (no speed lines, stars, fireflies, flowers, pebbles or
+  /// fading layers). Switched on automatically when a phone can't keep up.
+  static bool lite = false;
+
   // Reused paint objects (fewer allocations per frame on phones).
   static final Paint _fill = Paint();
   static final Paint _shadow = Paint();
   static final Paint _particle = Paint();
 
-  // Gradients are rebuilt only when the world, screen size or ground changes
-  // (not every frame).
-  static Shader? _skyShader;
-  static SceneTheme? _skyTheme;
+  // One sky and one ground gradient per world, made once (remade only when
+  // the screen size changes). While a world fades into the next, the next
+  // world's gradient is drawn on top with growing opacity, so the change is
+  // smooth and no gradient is rebuilt mid-run.
+  static final List<Shader?> _skyShaders = List.filled(SceneTheme.worlds.length, null);
+  static final List<Shader?> _groundShaders = List.filled(SceneTheme.worlds.length, null);
   static Size? _skySize;
-  static Shader? _groundShader;
-  static SceneTheme? _groundTheme;
   static Size? _groundSize;
+  static int _blendA = 0, _blendB = 0;
+  static double _blendT = 0;
   static double _groundY = -1;
+  static final Paint _skyPaint = Paint();
+  static final Paint _groundPaint = Paint();
 
   // Each floating "+50" text is laid out once, not every frame.
   static final Expando<TextPainter> _popupText = Expando<TextPainter>();
@@ -210,7 +223,7 @@ class GamePainter extends CustomPainter {
   /// iPhone Safari). Returns true when done.
   static bool warmUpStep({int perCall = 4}) {
     const rockCount = 5 * 8;
-    const total = rockCount + _birdFrames + 1 + 3;
+    const total = rockCount + _birdFrames + 1 + 3 + 4;
     for (var n = 0; n < perCall && _warmIndex < total; n++, _warmIndex++) {
       final i = _warmIndex;
       if (i < rockCount) {
@@ -223,9 +236,15 @@ class GamePainter extends CustomPainter {
             (k) => drawBird(k, Offset.zero, f * 2 * pi / _birdFrames));
       } else if (i == rockCount + _birdFrames) {
         SpriteCache.warm('bone', _boneBounds, _boneBody);
-      } else {
+      } else if (i < rockCount + _birdFrames + 1 + 3) {
         final kind = PowerKind.values[i - rockCount - _birdFrames - 1];
         SpriteCache.warm('pu_${kind.name}', _powerBounds, (k) => _powerBody(k, kind));
+      } else {
+        // dog-world obstacles: hydrant, bucket, cat, bowl
+        final skin = ObstacleSkin.values[i - rockCount - _birdFrames - 3];
+        final size = _skinSize(skin);
+        SpriteCache.warm('obs_${skin.name}', _obstacleBounds(size.width, size.height),
+            (k) => drawObstacle(k, skin, Offset.zero & size));
       }
     }
     return _warmIndex >= total;
@@ -244,7 +263,12 @@ class GamePainter extends CustomPainter {
   void paint(Canvas canvas, Size screen) {
     final g = game;
     final size = g.size; // draw in world units
-    final th = SceneTheme.forScore(g.state == GameState.ready ? 0 : g.score);
+    final themeScore = g.state == GameState.ready ? 0 : g.score;
+    final th = SceneTheme.forScore(themeScore);
+    final blend = SceneTheme.blendFor(themeScore);
+    _blendA = blend.$1;
+    _blendB = blend.$2;
+    _blendT = blend.$3;
     canvas.save();
     canvas.scale(g.viewScale);
     if (g.shake > 0) {
@@ -253,13 +277,26 @@ class GamePainter extends CustomPainter {
     }
     final gy = g.groundY;
     _sky(canvas, size, th);
-    if (th.night > 0.05) _stars(canvas, size, th, g.time);
+    if (!lite && th.night > 0.05) _stars(canvas, size, th, g.time);
     _sunOrMoon(canvas, size, th);
-    _clouds(canvas, size, g.worldScroll * 0.06, th);
-    _mountains(canvas, size, g.worldScroll * 0.08, gy * 0.80, th);
-    _hills(canvas, size, g.worldScroll * 0.18, gy * 0.90, 30, 0.009, th.midHills);
-    _trees(canvas, size, g.worldScroll * 0.32, gy * 0.955, th);
-    _bushes(canvas, size, g.worldScroll * 0.6, gy, th);
+    // The scrolling scenery is drawn from pre-drawn image strips (see
+    // [_layer]): a few image draws per frame instead of hundreds of shapes.
+    _stripPx = (g.viewScale *
+            ui.PlatformDispatcher.instance.views.first.devicePixelRatio)
+        .clamp(0.5, 2.0)
+        .toDouble();
+    final ws = g.worldScroll;
+    final h = size.height;
+    _layer(canvas, 'clouds', size, gy, ws * 0.06, h * 0.10 - 45, h * 0.36 + 45,
+        (k, ks, o, t) => _clouds(k, ks, o, t));
+    _layer(canvas, 'mountains', size, gy, ws * 0.08, gy * 0.80 - 150, gy + 4,
+        (k, ks, o, t) => _mountains(k, ks, o, gy * 0.80, t));
+    _layer(canvas, 'hills', size, gy, ws * 0.18, gy * 0.90 - 45, gy + 4,
+        (k, ks, o, t) => _hills(k, ks, o, gy * 0.90, 30, 0.009, t.midHills));
+    _layer(canvas, 'trees', size, gy, ws * 0.32, gy * 0.955 - 85, gy + 4,
+        (k, ks, o, t) => _trees(k, ks, o, gy * 0.955, t));
+    _layer(canvas, 'bushes', size, gy, ws * 0.6, gy - 34, gy + 14,
+        (k, ks, o, t) => _bushes(k, ks, o, gy, t));
     // Hard mode: a warm orange glow over the scenery.
     final hardFade = g.hardModeFade;
     if (hardFade > 0) {
@@ -267,8 +304,8 @@ class GamePainter extends CustomPainter {
           Paint()..color = Color.fromRGBO(255, 106, 61, 0.2 * hardFade));
     }
     _ground(canvas, size, gy, g.worldScroll, th);
-    if (th.night > 0.5) _fireflies(canvas, size, gy, g.time, th.night);
-    if (g.state == GameState.playing) _speedLines(canvas, size, gy, g);
+    if (!lite && th.night > 0.5) _fireflies(canvas, size, gy, g.time, th.night);
+    if (!lite && g.state == GameState.playing) _speedLines(canvas, size, gy, g);
 
     // shadows first, so every object sits "on" the 2.5D ground
     for (final p in g.powerUps) {
@@ -347,7 +384,9 @@ class GamePainter extends CustomPainter {
     final flashing = g.invincible > 0;
     if (flashing) {
       final a = 0.55 + 0.35 * cos(g.invincible * 14);
-      canvas.saveLayer(null, Paint()..color = Color.fromRGBO(255, 255, 255, a));
+      // bounded to Rocky (a full-screen layer was expensive on phones)
+      canvas.saveLayer(const Rect.fromLTWH(-24, -124, 152, 142),
+          Paint()..color = Color.fromRGBO(255, 255, 255, a));
     }
     PoodleDrawer.draw(
       canvas,
@@ -414,6 +453,76 @@ class GamePainter extends CustomPainter {
     ..strokeCap = StrokeCap.round
     ..strokeWidth = 2.5;
 
+  // ---------------- pre-drawn scenery strips ----------------
+  //
+  // Each scrolling layer (clouds, mountains, hills, trees, bushes, grass
+  // blades, pebble rows) is drawn ONCE into an image strip 1.5 screens wide.
+  // Every frame just slides that image; a new strip is drawn only after the
+  // layer has scrolled half a screen. During a world change the next world's
+  // strip is faded in on top. This removes hundreds of shape draws per frame,
+  // which made the game stutter in Chrome / Edge / Opera and on phones.
+
+  static final Map<String, ui.Image> _strips = {};
+  static final List<ui.Image> _retired = [];
+  static Size? _stripSize;
+  static double _stripGy = -1;
+  static double _stripPx = 1;
+  static double _stripPxUsed = -1;
+  static final Paint _stripPaint = Paint()..filterQuality = FilterQuality.low;
+  static const double _stripMargin = 220;
+
+  void _layer(Canvas c, String name, Size s, double gy, double off, double top,
+      double bottom, void Function(Canvas k, Size ks, double koff, SceneTheme t) draw) {
+    if (s != _stripSize || gy != _stripGy || _stripPx != _stripPxUsed) {
+      _stripSize = s;
+      _stripGy = gy;
+      _stripPxUsed = _stripPx;
+      _retired.addAll(_strips.values);
+      _strips.clear();
+    }
+    final step = s.width * 0.5;
+    final n = (off / step).floor();
+    final left = n * step - _stripMargin;
+    final stripW = s.width * 1.5 + _stripMargin;
+    // keep the image within common GPU texture limits
+    final px = min(_stripPx, 8000 / stripW);
+    final dst = Rect.fromLTWH(left - off, top, stripW, bottom - top);
+
+    void one(int world, double alpha) {
+      final key = '$name|$world|$n';
+      var img = _strips[key];
+      if (img == null) {
+        final prefix = '$name|$world|';
+        for (final k in _strips.keys.where((k) => k.startsWith(prefix)).toList()) {
+          _retired.add(_strips.remove(k)!);
+        }
+        // Old strips are freed a little later (never while still on screen).
+        while (_retired.length > 16) {
+          _retired.removeAt(0).dispose();
+        }
+        final rec = ui.PictureRecorder();
+        final k = Canvas(rec);
+        k.scale(px);
+        k.translate(0, -top);
+        draw(k, Size(stripW, s.height), left, SceneTheme.worlds[world]);
+        final pic = rec.endRecording();
+        img = pic.toImageSync(
+            max(1, (stripW * px).ceil()), max(1, ((bottom - top) * px).ceil()));
+        pic.dispose();
+        _strips[key] = img;
+      }
+      _stripPaint.color = Color.fromRGBO(0, 0, 0, alpha);
+      c.drawImageRect(
+          img,
+          Rect.fromLTWH(0, 0, img.width.toDouble(), img.height.toDouble()),
+          dst,
+          _stripPaint);
+    }
+
+    one(_blendA, 1);
+    if (_blendT > 0) one(_blendB, _blendT);
+  }
+
   /// White streaks rushing past at high speed (stronger in hard mode).
   void _speedLines(Canvas c, Size s, double gy, RockyRunGame g) {
     final k = ((g.speed - 650) / 500).clamp(0.0, 1.0);
@@ -434,17 +543,30 @@ class GamePainter extends CustomPainter {
 
   void _sky(Canvas c, Size s, SceneTheme th) {
     final rect = Offset.zero & s;
-    if (!identical(th, _skyTheme) || s != _skySize || _skyShader == null) {
-      _skyTheme = th;
+    if (s != _skySize) {
       _skySize = s;
-      _skyShader = LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [th.skyTop, th.skyMid, th.skyLow],
-        stops: const [0.0, 0.55, 1.0],
-      ).createShader(rect);
+      _skyShaders.fillRange(0, _skyShaders.length, null);
     }
-    c.drawRect(rect, Paint()..shader = _skyShader);
+    Shader shader(int w) => _skyShaders[w] ??= LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            SceneTheme.worlds[w].skyTop,
+            SceneTheme.worlds[w].skyMid,
+            SceneTheme.worlds[w].skyLow,
+          ],
+          stops: const [0.0, 0.55, 1.0],
+        ).createShader(rect);
+    _skyPaint
+      ..shader = shader(_blendA)
+      ..color = const Color(0xFFFFFFFF);
+    c.drawRect(rect, _skyPaint);
+    if (_blendT > 0) {
+      _skyPaint
+        ..shader = shader(_blendB)
+        ..color = Color.fromRGBO(255, 255, 255, _blendT);
+      c.drawRect(rect, _skyPaint);
+    }
   }
 
   void _stars(Canvas c, Size s, SceneTheme th, double time) {
@@ -625,19 +747,30 @@ class GamePainter extends CustomPainter {
     // 2.5D depth: the ground darkens towards the viewer (bottom of screen),
     // and soil bands get thicker and further apart, like a perspective floor.
     final depthRect = Rect.fromLTWH(0, gy, s.width, s.height - gy + 4);
-    if (!identical(th, _groundTheme) || s != _groundSize || gy != _groundY ||
-        _groundShader == null) {
-      _groundTheme = th;
+    if (s != _groundSize || gy != _groundY) {
       _groundSize = s;
       _groundY = gy;
-      _groundShader = LinearGradient(
+      _groundShaders.fillRange(0, _groundShaders.length, null);
+    }
+    Shader ground(int w) {
+      final t = SceneTheme.worlds[w];
+      return _groundShaders[w] ??= LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: [th.dirt, Color.lerp(th.dirt, th.dirtDark, 0.55)!, th.dirtDark],
+        colors: [t.dirt, Color.lerp(t.dirt, t.dirtDark, 0.55)!, t.dirtDark],
         stops: const [0.0, 0.6, 1.0],
       ).createShader(depthRect);
     }
-    c.drawRect(depthRect, Paint()..shader = _groundShader);
+    _groundPaint
+      ..shader = ground(_blendA)
+      ..color = const Color(0xFFFFFFFF);
+    c.drawRect(depthRect, _groundPaint);
+    if (_blendT > 0) {
+      _groundPaint
+        ..shader = ground(_blendB)
+        ..color = Color.fromRGBO(255, 255, 255, _blendT);
+      c.drawRect(depthRect, _groundPaint);
+    }
     _fill.color = th.dirtDark;
     final depth = s.height - gy;
     for (final f in const [0.22, 0.45, 0.74]) {
@@ -646,11 +779,30 @@ class GamePainter extends CustomPainter {
     c.drawRect(Rect.fromLTWH(0, s.height, s.width, 2000), _fill);
     // grass band + shadow
     _fill.color = th.grass;
-    c.drawRect(Rect.fromLTWH(0, gy, s.width, 10), _fill);
+    c.drawRect(Rect.fromLTWH(0, gy, s.width, 12), _fill);
     _fill.color = th.grassDark;
-    c.drawRect(Rect.fromLTWH(0, gy + 10, s.width, 3), _fill);
+    c.drawRect(Rect.fromLTWH(0, gy + 12, s.width, 3.5), _fill);
 
-    // grass blades sticking up along the top edge
+    // grass blades + little flowers (one strip, scrolls with the ground)
+    _layer(c, 'grass', s, gy, scroll, gy - 14, gy + 5,
+        (k, ks, o, t) => _grassDeco(k, ks, o, gy, t));
+
+    if (lite) return; // pebbles are skipped in lite mode
+
+    // pebbles in 4 depth rows: nearer rows are lower, bigger and scroll
+    // faster (parallax inside the ground = a sense of depth)
+    for (var row = 0; row < 4; row++) {
+      final d = row / 3; // 0 = far (top), 1 = near (bottom)
+      final y = gy + 18 + depth * 0.78 * d * d;
+      final k = 0.7 + d * 0.9; // size
+      final sp = 46.0 + row * 14;
+      final off = scroll * (0.9 + d * 0.5) + row * 23;
+      _layer(c, 'pebbles$row', s, gy, off, y - 2, y + 4 * k + 2,
+          (kc, ks, o, t) => _pebbleRow(kc, ks, o, y, k, sp, t));
+    }
+  }
+
+  void _grassDeco(Canvas c, Size s, double scroll, double gy, SceneTheme th) {
     const bs = 14.0;
     final blades = Path();
     final startB = -(scroll % bs);
@@ -666,7 +818,6 @@ class GamePainter extends CustomPainter {
     _fill.color = th.grass;
     c.drawPath(blades, _fill);
 
-    // little flowers in the grass
     const fs = 130.0;
     final startF = -(scroll % fs);
     var fi = (scroll / fs).floor();
@@ -681,25 +832,19 @@ class GamePainter extends CustomPainter {
       _fill.color = const Color(0xFFFFFFFF).withValues(alpha: 0.85);
       c.drawCircle(Offset(fx, gy - 4), 1.6, _fill);
     }
+  }
 
-    // pebbles in 4 depth rows: nearer rows are lower, bigger and scroll
-    // faster (parallax inside the ground = a sense of depth)
+  void _pebbleRow(Canvas c, Size s, double off, double y, double k, double sp,
+      SceneTheme th) {
     _fill.color = th.pebble;
-    for (var row = 0; row < 4; row++) {
-      final d = row / 3; // 0 = far (top), 1 = near (bottom)
-      final y = gy + 18 + depth * 0.78 * d * d;
-      final k = 0.7 + d * 0.9; // size
-      final sp = 46.0 + row * 14;
-      final off = scroll * (0.9 + d * 0.5) + row * 23;
-      final start = -(off % sp);
-      var i = (off / sp).floor();
-      for (double x = start; x < s.width + sp; x += sp, i++) {
-        c.drawRRect(
-            RRect.fromRectAndRadius(
-                Rect.fromLTWH(x + (i * 13 % 20), y, (8 + (i % 3) * 4.0) * k, 4 * k),
-                Radius.circular(2 * k)),
-            _fill);
-      }
+    final start = -(off % sp);
+    var i = (off / sp).floor();
+    for (double x = start; x < s.width + sp; x += sp, i++) {
+      c.drawRRect(
+          RRect.fromRectAndRadius(
+              Rect.fromLTWH(x + (i * 13 % 20), y, (8 + (i % 3) * 4.0) * k, 4 * k),
+              Radius.circular(2 * k)),
+          _fill);
     }
   }
 
@@ -731,6 +876,11 @@ class GamePainter extends CustomPainter {
   // ---------------- objects ----------------
 
   void _rock(Canvas c, Rock r, double gy) {
+    if (r.skin != ObstacleSkin.rock) {
+      SpriteCache.draw(c, 'obs_${r.skin.name}', _obstacleBounds(r.w, r.h),
+          Offset(r.x, gy - r.h), (k) => drawObstacle(k, r.skin, Rect.fromLTWH(0, 0, r.w, r.h)));
+      return;
+    }
     if (r.kind == RockKind.pair) {
       _rockSprite(c, r.x, gy, 36, 30, r.seed);
       _rockSprite(c, r.x + 36, gy, 38, 26, r.seed + 7);
@@ -779,10 +929,151 @@ class GamePainter extends CustomPainter {
     c.drawPath(
         path,
         Paint()
-          ..color = const Color(0xFF3E434A)
+          ..color = const Color(0xFF5A2E1C) // same brown outline as the UI
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.5
+          ..strokeWidth = 2.6
           ..strokeJoin = StrokeJoin.round);
+  }
+
+  // ---------------- dog-world obstacles ----------------
+
+  static Size _skinSize(ObstacleSkin skin) => switch (skin) {
+        ObstacleSkin.hydrant => const Size(38, 58), // tall
+        ObstacleSkin.bucket => const Size(48, 44), // big
+        ObstacleSkin.cat => const Size(74, 30), // pair
+        ObstacleSkin.bowl => const Size(34, 30), // small
+        ObstacleSkin.rock => const Size(34, 30),
+      };
+
+  static Rect _obstacleBounds(double w, double h) => Rect.fromLTWH(-6, -8, w + 12, h + 10);
+
+  static final Paint _obsLine = Paint()
+    ..color = const Color(0xFF5A2E1C)
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 2.6
+    ..strokeJoin = StrokeJoin.round
+    ..strokeCap = StrokeCap.round;
+
+  static void _shape(Canvas c, Path p, Color fill) {
+    c.drawPath(p, Paint()..color = fill);
+    c.drawPath(p, _obsLine);
+  }
+
+  static Path _rr(double l, double t, double r, double b, double radius) =>
+      Path()..addRRect(RRect.fromLTRBR(l, t, r, b, Radius.circular(radius)));
+
+  /// Hydrant, bath bucket, sleeping cat or food bowl filling [b] (feet on its
+  /// bottom edge). Drawn once into a sprite, like the rocks.
+  static void drawObstacle(Canvas c, ObstacleSkin skin, Rect b) {
+    c.save();
+    c.translate(b.left, b.top);
+    final w = b.width, h = b.height;
+    switch (skin) {
+      case ObstacleSkin.hydrant: {
+        final cx = w / 2;
+        _shape(c, _rr(cx - 11, h * 0.22, cx + 11, h - 6, 5), const Color(0xFFE9483B));
+        _shape(c, _rr(cx - 16, h - 8, cx + 16, h, 3), const Color(0xFFC8352A));
+        _shape(
+            c,
+            Path()
+              ..moveTo(cx - 12, h * 0.25)
+              ..quadraticBezierTo(cx, -h * 0.02, cx + 12, h * 0.25)
+              ..close(),
+            const Color(0xFFE9483B));
+        _shape(c, _rr(cx - 19, h * 0.42, cx - 10, h * 0.58, 3), const Color(0xFFC8352A));
+        _shape(c, _rr(cx + 10, h * 0.42, cx + 19, h * 0.58, 3), const Color(0xFFC8352A));
+        c.drawRRect(RRect.fromLTRBR(cx - 7, h * 0.3, cx - 3, h * 0.82, const Radius.circular(2)),
+            Paint()..color = const Color(0xFFFF8D7F));
+      }
+      case ObstacleSkin.bucket:
+        for (final o in const [Offset(0.32, 0.16), Offset(0.52, 0.08), Offset(0.7, 0.18)]) {
+          _shape(c, Path()..addOval(Rect.fromCircle(center: Offset(w * o.dx, h * o.dy), radius: 5)),
+              const Color(0xFFFFFFFF));
+        }
+        _shape(
+            c,
+            Path()
+              ..moveTo(4, h * 0.34)
+              ..lineTo(w - 4, h * 0.34)
+              ..lineTo(w - 9, h)
+              ..lineTo(9, h)
+              ..close(),
+            const Color(0xFF4CB7E8));
+        _shape(c, _rr(1, h * 0.26, w - 1, h * 0.4, 4), const Color(0xFF7FD0F2));
+        c.drawLine(Offset(13, h * 0.5), Offset(15, h * 0.88),
+            Paint()
+              ..color = const Color(0xFFA9E2F8)
+              ..strokeWidth = 3.5
+              ..strokeCap = StrokeCap.round);
+      case ObstacleSkin.cat: {
+        const fur = Color(0xFF9A9A9A);
+        // tail curled up behind
+        c.drawPath(
+            Path()
+              ..moveTo(w - 12, h - 2)
+              ..quadraticBezierTo(w + 2, h - 2, w - 2, h * 0.35),
+            Paint()
+              ..color = const Color(0xFF5A2E1C)
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 6.5
+              ..strokeCap = StrokeCap.round);
+        c.drawPath(
+            Path()
+              ..moveTo(w - 12, h - 2)
+              ..quadraticBezierTo(w + 2, h - 2, w - 2, h * 0.35),
+            Paint()
+              ..color = fur
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 3
+              ..strokeCap = StrokeCap.round);
+        _shape(
+            c,
+            Path()
+              ..moveTo(14, h)
+              ..quadraticBezierTo(12, h * 0.2, 38, h * 0.22)
+              ..quadraticBezierTo(62, h * 0.24, w - 8, h)
+              ..close(),
+            fur);
+        // ears + head (sleeping, facing Rocky)
+        _shape(c, Path()..moveTo(5, h * 0.42)..lineTo(4, h * 0.02)..lineTo(13, h * 0.28)..close(), fur);
+        _shape(c, Path()..moveTo(17, h * 0.28)..lineTo(25, h * 0.02)..lineTo(25, h * 0.42)..close(), fur);
+        _shape(c, Path()..addOval(Rect.fromCircle(center: Offset(15, h * 0.58), radius: h * 0.4)),
+            const Color(0xFFA8A8A8));
+        final eye = Paint()
+          ..color = const Color(0xFF3A1C14)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.8
+          ..strokeCap = StrokeCap.round;
+        c.drawArc(Rect.fromCenter(center: Offset(10, h * 0.56), width: 6, height: 4), 0, pi, false, eye);
+        c.drawArc(Rect.fromCenter(center: Offset(20, h * 0.56), width: 6, height: 4), 0, pi, false, eye);
+      }
+      case ObstacleSkin.bowl:
+        // kibble mound
+        _shape(
+            c,
+            Path()
+              ..moveTo(6, h * 0.5)
+              ..quadraticBezierTo(w / 2, h * 0.02, w - 6, h * 0.5)
+              ..close(),
+            const Color(0xFFC47A3C));
+        _shape(
+            c,
+            Path()
+              ..moveTo(1, h * 0.45)
+              ..lineTo(w - 1, h * 0.45)
+              ..lineTo(w - 6, h)
+              ..lineTo(6, h)
+              ..close(),
+            const Color(0xFFF06BA8));
+        c.drawLine(Offset(8, h * 0.66), Offset(w - 8, h * 0.66),
+            Paint()
+              ..color = const Color(0x99FFFFFF)
+              ..strokeWidth = 3
+              ..strokeCap = StrokeCap.round);
+      case ObstacleSkin.rock:
+        break;
+    }
+    c.restore();
   }
 
   /// Round red bird with flapping wings, flying to the left.
@@ -989,7 +1280,7 @@ class GamePainter extends CustomPainter {
       c.translate(-p.pos.dx, -p.pos.dy);
     }
     final at = p.pos - Offset(tp.width / 2, tp.height / 2);
-    if (a < 0.98) {
+    if (a < 0.98 && !lite) {
       // fade out: one small layer for this text only
       c.saveLayer(at & Size(tp.width, tp.height),
           Paint()..color = Color.fromRGBO(0, 0, 0, a));

@@ -1,5 +1,5 @@
 import 'dart:io' show exit;
-import 'dart:math' show max;
+import 'dart:math' show max, min;
 
 import 'package:flutter/foundation.dart'
     show kIsWeb, defaultTargetPlatform, TargetPlatform;
@@ -74,6 +74,23 @@ class _GameScreenState extends State<GameScreen>
   bool _spritesReady = false;
   bool _paused = false; // run paused (app/tab hidden or Back pressed)
   Duration _last = Duration.zero;
+  // ---- performance ----
+  // 120 Hz phones (e.g. Sharp Aquos Sense 9) asked for 120 redraws a second,
+  // which dropped frames while screen recording / in hard mode. The world is
+  // redrawn at most ~60 times a second; the game itself still ticks every frame.
+  // Frame pacing: on fast screens (90-144 Hz) that a browser / phone can't
+  // fill every refresh, draw every 2nd refresh instead (steady 50-72 fps).
+  // An even rhythm looks smooth; alternating fast/slow frames looks laggy.
+  double _vsync = 1; // shortest frame time seen = the screen's refresh time
+  int _paintEvery = 1;
+  int _frameNo = 0;
+  double _paceTime = 0;
+  int _paceFrames = 0;
+  int _paceMissed = 0;
+  // Sustained slow frames switch the painter to a lighter mode for the session.
+  double _perfTime = 0;
+  int _perfFrames = 0;
+  int _perfSlow = 0;
   SharedPreferences? _prefs;
   bool _pageOpen = false; // a How to Play / Settings page is on top
 
@@ -83,6 +100,9 @@ class _GameScreenState extends State<GameScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // iPhone Safari is the slowest place the game runs: start in the lighter
+    // drawing mode there instead of waiting for slow frames to switch it on.
+    if (kIsWeb && installPlatform() == 'ios') GamePainter.lite = true;
     _game.onSfx = (name) => _audio.play(name);
     _game.onGameOver = _handleGameOver;
     _audio.init();
@@ -218,7 +238,39 @@ class _GameScreenState extends State<GameScreen>
       final world = GamePainter.warmUpStep();
       _spritesReady = rocky && world;
     }
-    _frame.value++; // redraw the game world only (cheap)
+    // refresh time: follows the fastest frames, slowly forgets old ones
+    if (dt >= 0.004 && dt < _vsync) {
+      _vsync = dt;
+    } else {
+      _vsync += (min(dt, 0.05) - _vsync) * 0.002;
+    }
+    if (_game.state == GameState.playing && _paintEvery == 1 && _vsync < 0.0125) {
+      _paceTime += dt;
+      _paceFrames++;
+      if (dt > _vsync * 1.5) _paceMissed++;
+      if (_paceTime >= 2) {
+        // more than 1 in 12 frames late: switch to every 2nd refresh
+        if (_paceMissed * 12 > _paceFrames) _paintEvery = 2;
+        _paceTime = 0;
+        _paceFrames = 0;
+        _paceMissed = 0;
+      }
+    }
+    _frameNo++;
+    if (_paintEvery == 1 || _frameNo % _paintEvery == 0) {
+      _frame.value++; // redraw the game world only (cheap)
+    }
+    if (_game.state == GameState.playing && !GamePainter.lite) {
+      _perfTime += dt;
+      _perfFrames++;
+      if (dt > 1 / 40) _perfSlow++;
+      if (_perfTime >= 3) {
+        if (_perfSlow > _perfFrames * 0.25) GamePainter.lite = true;
+        _perfTime = 0;
+        _perfFrames = 0;
+        _perfSlow = 0;
+      }
+    }
 
     // Rebuild the widgets (score bar, title / game-over cards) only when what
     // they show changes, and the running score at most 10 times a second.
@@ -544,34 +596,41 @@ class _GameScreenState extends State<GameScreen>
                 // iOS can cancel a touch (e.g. a system gesture); treat it as
                 // a release so a held high jump never gets stuck.
                 onPointerCancel: (_) => _release(),
-                child: CustomPaint(painter: GamePainter(_game, repaint: _frame)),
+                // Own layer: the world redraws every frame without repainting
+                // the score bar / buttons, and the score bar's 10x/s rebuilds
+                // never repaint the world.
+                child: RepaintBoundary(
+                  child: CustomPaint(painter: GamePainter(_game, repaint: _frame)),
+                ),
               ),
-              IgnorePointer(child: _scoreBar(playing)),
+              IgnorePointer(child: RepaintBoundary(child: _scoreBar(playing))),
               if (_paused && playing) Positioned.fill(child: _pausedCard()),
               if (_game.hardModeBanner > 0)
                 IgnorePointer(
                   child: Align(
                     alignment: const Alignment(0, -0.35),
                     child: gameLabel(
-                        tr('HARD MODE!', 'MODE SULIT!'), 34,
-                        color: const Color(0xFFFF6A3D)),
+                        tr('HARD MODE!', 'MODE SULIT!'), 38,
+                        color: const Color(0xFFFF6A3D), outline: true),
                   ),
                 ),
               if (_game.zoneBanner > 0 && playing)
                 IgnorePointer(
-                  child: Align(
+                  child: RepaintBoundary(child: Align(
                     alignment: const Alignment(0, -0.35),
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          gameLabel(tr('NEW WORLD', 'DUNIA BARU'), 15, color: Colors.white),
-                          gameLabel(RockyRunGame.zoneName(_game.zoneIndex), 30, color: kGold),
+                          gameLabel(tr('NEW WORLD', 'DUNIA BARU'), 16,
+                              color: Colors.white, outline: true),
+                          gameLabel(RockyRunGame.zoneName(_game.zoneIndex), 32,
+                              color: kGold, outline: true),
                         ],
                       ),
                     ),
-                  ),
+                  )),
                 ),
               if (!playing)
                 _game.state == GameState.over ? _gameOverCard() : _titleCard(),
@@ -586,37 +645,39 @@ class _GameScreenState extends State<GameScreen>
 
   Widget _cornerButtons(bool playing) {
     return Padding(
-      padding: const EdgeInsets.all(8),
+      padding: const EdgeInsets.fromLTRB(8, 10, 12, 8),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (!playing) ...[
-            IconButton.filledTonal(
+            ChunkyIconButton(
               onPressed: _openHowToPlay,
-              icon: const Icon(Icons.help_outline),
+              icon: Icons.question_mark_rounded,
               tooltip: ctl(tr('How to play (H)', 'Cara bermain (H)'), tr('How to play', 'Cara bermain')),
             ),
-            const SizedBox(width: 6),
-            IconButton.filledTonal(
+            const SizedBox(width: 8),
+            ChunkyIconButton(
               onPressed: _openSettings,
-              icon: const Icon(Icons.settings),
+              icon: Icons.settings_rounded,
               tooltip: ctl(tr('Settings (S)', 'Pengaturan (S)'), tr('Settings', 'Pengaturan')),
             ),
-            const SizedBox(width: 6),
+            const SizedBox(width: 8),
           ],
-          if (playing && !_paused) ...[
-            IconButton.filledTonal(
-              onPressed: _goBackground,
-              icon: const Icon(Icons.pause_rounded),
-              tooltip: ctl(tr('Pause (Esc)', 'Jeda (Esc)'), tr('Pause', 'Jeda')),
-            ),
-            const SizedBox(width: 6),
-          ],
-          IconButton.filledTonal(
+          ChunkyIconButton(
             onPressed: _toggleMute,
-            icon: Icon(_audio.muted ? Icons.volume_off : Icons.volume_up),
+            icon: _audio.muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
             tooltip: ctl(tr('Mute (M)', 'Bisukan (M)'), tr('Mute', 'Bisukan')),
           ),
+          if (playing && !_paused) ...[
+            const SizedBox(width: 8),
+            ChunkyIconButton(
+              onPressed: _goBackground,
+              icon: Icons.pause_rounded,
+              color: kAccent,
+              iconColor: kCream,
+              tooltip: ctl(tr('Pause (Esc)', 'Jeda (Esc)'), tr('Pause', 'Jeda')),
+            ),
+          ],
         ],
       ),
     );
@@ -624,27 +685,14 @@ class _GameScreenState extends State<GameScreen>
 
   // ---------------- score bar (top-left chips) ----------------
 
-  // Chunky raised chips: light top, darker bottom and a solid "base" shadow.
-  static const _chip = BoxDecoration(
-    gradient: LinearGradient(
-      begin: Alignment.topCenter,
-      end: Alignment.bottomCenter,
-      colors: [Color(0xD9533026), Color(0xD92B1712)],
-    ),
-    borderRadius: BorderRadius.all(Radius.circular(14)),
-    border: Border.fromBorderSide(BorderSide(color: Color(0x59FFFFFF), width: 1.5)),
-    boxShadow: [
-      BoxShadow(color: Color(0x99180C08), offset: Offset(0, 4)),
-      BoxShadow(color: Color(0x33000000), blurRadius: 8, offset: Offset(0, 6)),
-    ],
-  );
+  static const _chip = kChip;
   static const _tabular = [FontFeature.tabularFigures()];
 
   Widget _scoreBar(bool playing) {
     return SafeArea(
       child: Padding(
         // leave room for the corner buttons (1 while playing, 3 otherwise)
-        padding: EdgeInsets.fromLTRB(12, 10, playing ? 116 : 160, 0),
+        padding: EdgeInsets.fromLTRB(12, 10, playing ? 128 : 176, 0),
         child: Align(
           alignment: Alignment.topLeft,
           child: FittedBox(
@@ -678,33 +726,33 @@ class _GameScreenState extends State<GameScreen>
 
   Widget _scoreChip() {
     return Container(
-      padding: const EdgeInsets.fromLTRB(12, 6, 14, 7),
+      padding: const EdgeInsets.fromLTRB(12, 5, 16, 6),
       decoration: _chip,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
           Row(mainAxisSize: MainAxisSize.min, children: [
-            const Icon(Icons.star_rounded, size: 14, color: kGold),
+            const Icon(Icons.pets, size: 13, color: kAccent),
             const SizedBox(width: 4),
             Text(tr('SCORE', 'SKOR'),
                 style: const TextStyle(
-                    color: Colors.white70,
+                    color: kMuted,
                     fontSize: 10.5,
                     fontWeight: FontWeight.w800,
                     letterSpacing: 1.4)),
           ]),
           Text('${_game.score}',
               style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 26,
+                  fontFamily: kGameFont,
+                  color: kInk,
+                  fontSize: 27,
                   height: 1.1,
-                  fontWeight: FontWeight.w900,
                   fontFeatures: _tabular)),
           // Best updates live once the current run beats it.
           Text('${tr('BEST', 'TERBAIK')} ${max(_game.highScore, _game.score)}',
               style: const TextStyle(
-                  color: kPeach,
+                  color: kMuted,
                   fontSize: 11,
                   fontWeight: FontWeight.w800,
                   letterSpacing: 1,
@@ -725,21 +773,22 @@ class _GameScreenState extends State<GameScreen>
           const ArtIcon(ArtKind.bone, 0, size: Size(36, 30)),
           Text('×${_game.bonesCollected}',
               style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 20,
-                  fontWeight: FontWeight.w900,
+                  fontFamily: kGameFont,
+                  color: kInk,
+                  fontSize: 22,
                   fontFeatures: _tabular)),
           if (_game.comboMultiplier > 1) ...[
             const SizedBox(width: 6),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
               decoration: BoxDecoration(
-                color: kGold,
-                borderRadius: BorderRadius.circular(8),
+                color: kAccent,
+                borderRadius: BorderRadius.circular(9),
+                border: Border.all(color: kBrown, width: 2),
               ),
               child: Text('x${_game.comboMultiplier}',
                   style: const TextStyle(
-                      color: kInk, fontSize: 14, fontWeight: FontWeight.w900)),
+                      fontFamily: kGameFont, color: Colors.white, fontSize: 14)),
             ),
           ],
         ],
@@ -765,7 +814,7 @@ class _GameScreenState extends State<GameScreen>
               borderRadius: BorderRadius.circular(4),
               child: LinearProgressIndicator(
                 value: left.clamp(0.0, 1.0),
-                backgroundColor: Colors.white24,
+                backgroundColor: const Color(0x335A2E1C),
                 valueColor: AlwaysStoppedAnimation<Color>(color),
               ),
             ),
@@ -789,7 +838,7 @@ class _GameScreenState extends State<GameScreen>
               child: Icon(
                 i < _game.lives ? Icons.favorite : Icons.favorite_border,
                 size: 23,
-                color: i < _game.lives ? const Color(0xFFFF5A6E) : Colors.white38,
+                color: i < _game.lives ? kHeart : const Color(0x665A2E1C),
               ),
             ),
         ],
@@ -807,21 +856,9 @@ class _GameScreenState extends State<GameScreen>
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: Container(
-        margin: const EdgeInsets.all(16),
-        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Color(0xE6512B20), Color(0xE62B1712)],
-          ),
-          borderRadius: BorderRadius.circular(22),
-          border: Border.all(color: kAccent, width: 3),
-          boxShadow: const [
-            BoxShadow(color: Color(0xFFA8492C), offset: Offset(0, 6)),
-            BoxShadow(color: Color(0x66000000), blurRadius: 18, offset: Offset(0, 12)),
-          ],
-        ),
+        margin: const EdgeInsets.fromLTRB(16, 16, 16, 22),
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
+        decoration: creamPanel(radius: 28, border: 4, base: 7),
         child: Column(mainAxisSize: MainAxisSize.min, children: children),
         ),
         ),
@@ -834,9 +871,9 @@ class _GameScreenState extends State<GameScreen>
       behavior: HitTestBehavior.opaque,
       onTap: _resume,
       child: Container(
-        color: const Color(0x66000000),
+        color: const Color(0x8C3A1C14),
         child: _card(children: [
-          gameLabel(tr('PAUSED', 'JEDA'), 34, color: kPeach),
+          gameLabel(tr('PAUSED', 'JEDA'), 36, color: kAccent, outline: true),
           const SizedBox(height: 8),
           gameLabel(
               ctl(tr('Tap or press Space to continue', 'Ketuk atau tekan Spasi untuk lanjut'),
@@ -847,7 +884,7 @@ class _GameScreenState extends State<GameScreen>
               ctl(tr('Esc = back to title', 'Esc = kembali ke menu'),
                   tr('Back button = back to title', 'Tombol Kembali = kembali ke menu')),
               13,
-              color: Colors.white70),
+              color: kMuted),
         ]),
       ),
     );
@@ -856,22 +893,25 @@ class _GameScreenState extends State<GameScreen>
   Widget _titleCard() {
     return _card(children: [
       FittedBox(
-          fit: BoxFit.scaleDown, child: gameLabel('ROCKY RUN', 40, color: kPeach)),
+          fit: BoxFit.scaleDown,
+          child: gameLabel('ROCKY RUN', 44, color: kAccent, outline: true)),
       const SizedBox(height: 8),
       gameLabel(
           tr('Help Rocky the red toy poodle dodge the rocks!',
               'Bantu Rocky si toy poodle merah menghindari batu!'),
           16),
       const SizedBox(height: 12),
-      FilledButton.icon(
+      ChunkyButton(
         onPressed: _openHowToPlay,
-        style: bigPlayButton,
-        icon: const Icon(Icons.play_arrow_rounded, size: 30),
-        label: Text(tr('PLAY', 'MAIN')),
+        color: const Color(0xFF4CC26A),
+        icon: Icons.play_arrow_rounded,
+        fontSize: 26,
+        padding: const EdgeInsets.symmetric(horizontal: 44, vertical: 12),
+        label: tr('PLAY', 'MAIN'),
       ),
       if (!isTouchDevice) ...[
-        const SizedBox(height: 6),
-        gameLabel(tr('or press Space', 'atau tekan Spasi'), 13, color: Colors.white70),
+        const SizedBox(height: 4),
+        gameLabel(tr('or press Space', 'atau tekan Spasi'), 13, color: kMuted),
       ],
       const SizedBox(height: 10),
       Wrap(
@@ -879,24 +919,33 @@ class _GameScreenState extends State<GameScreen>
         runSpacing: 8,
         alignment: WrapAlignment.center,
         children: [
-          OutlinedButton.icon(
+          ChunkyButton(
             onPressed: _openHowToPlay,
-            style: outlinedOnDark,
-            icon: const Icon(Icons.help_outline, size: 18),
-            label: Text(tr('How to Play', 'Cara Bermain')),
+            color: Colors.white,
+            textColor: kBrown,
+            fontSize: 15,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+            icon: Icons.help_outline_rounded,
+            label: tr('How to Play', 'Cara Bermain'),
           ),
-          OutlinedButton.icon(
+          ChunkyButton(
             onPressed: _openSettings,
-            style: outlinedOnDark,
-            icon: const Icon(Icons.settings, size: 18),
-            label: Text(tr('Settings', 'Pengaturan')),
+            color: Colors.white,
+            textColor: kBrown,
+            fontSize: 15,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+            icon: Icons.settings_rounded,
+            label: tr('Settings', 'Pengaturan'),
           ),
           if (CloudSave.available)
-            OutlinedButton.icon(
+            ChunkyButton(
               onPressed: _openLeaderboard,
-              style: outlinedOnDark,
-              icon: const Icon(Icons.leaderboard_rounded, size: 18),
-              label: Text(tr('Leaderboard', 'Peringkat')),
+              color: kSun,
+              textColor: kBrown,
+              fontSize: 15,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+              icon: Icons.emoji_events_rounded,
+              label: tr('Leaderboard', 'Peringkat'),
             ),
         ],
       ),
@@ -908,7 +957,9 @@ class _GameScreenState extends State<GameScreen>
             style: FilledButton.styleFrom(
               backgroundColor: Colors.white,
               foregroundColor: kInk,
+              elevation: 0,
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              shape: const StadiumBorder(side: BorderSide(color: kBrown, width: 2)),
             ),
             icon: const Icon(Icons.cloud_upload_outlined, size: 20),
             label: Text(tr('Save progress with Google', 'Simpan progres dengan Google')),
@@ -917,13 +968,13 @@ class _GameScreenState extends State<GameScreen>
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.cloud_done, color: Color(0xFF7FD8FF), size: 18),
+              const Icon(Icons.cloud_done, color: Color(0xFF1F8FC4), size: 18),
               const SizedBox(width: 6),
               Flexible(
                 child: Text(
                   '${tr('Progress saved', 'Progres tersimpan')} · ${CloudSave.displayName}',
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Colors.white70, fontSize: 13),
+                  style: const TextStyle(color: kMuted, fontSize: 13, fontWeight: FontWeight.w700),
                 ),
               ),
             ],
@@ -934,13 +985,13 @@ class _GameScreenState extends State<GameScreen>
             children: [
               TextButton.icon(
                 onPressed: _switchAccount,
-                style: TextButton.styleFrom(foregroundColor: kPeach),
+                style: TextButton.styleFrom(foregroundColor: kBrown),
                 icon: const Icon(Icons.swap_horiz_rounded, size: 18),
                 label: Text(tr('Switch account', 'Ganti akun')),
               ),
               TextButton.icon(
                 onPressed: _signOut,
-                style: TextButton.styleFrom(foregroundColor: Colors.white70),
+                style: TextButton.styleFrom(foregroundColor: kMuted),
                 icon: const Icon(Icons.logout_rounded, size: 18),
                 label: Text(tr('Sign out', 'Keluar')),
               ),
@@ -952,7 +1003,7 @@ class _GameScreenState extends State<GameScreen>
         const SizedBox(height: 10),
         TextButton.icon(
           onPressed: _showGetApp,
-          style: TextButton.styleFrom(foregroundColor: kGold),
+          style: TextButton.styleFrom(foregroundColor: kBrown),
           icon: const Icon(Icons.install_mobile_rounded, size: 20),
           label: Text(tr('Get the app', 'Pasang aplikasinya'),
               style: const TextStyle(fontWeight: FontWeight.w800)),
@@ -1060,8 +1111,10 @@ class _GameScreenState extends State<GameScreen>
       FittedBox(
         fit: BoxFit.scaleDown,
         child: _game.completed
-            ? gameLabel(tr('YOU WIN! RUN COMPLETE', 'KAMU MENANG! TAMAT'), 30, color: kGold)
-            : gameLabel(tr('OUCH! GAME OVER', 'ADUH! KALAH'), 30, color: kPeach),
+            ? gameLabel(tr('YOU WIN! RUN COMPLETE', 'KAMU MENANG! TAMAT'), 32,
+                color: kSun, outline: true)
+            : gameLabel(tr('OUCH! GAME OVER', 'ADUH! KALAH'), 32,
+                color: kAccent, outline: true),
       ),
       if (_game.completed) ...[
         const SizedBox(height: 4),
@@ -1085,11 +1138,18 @@ class _GameScreenState extends State<GameScreen>
       if (_game.bestCombo >= 5) ...[
         const SizedBox(height: 6),
         gameLabel('${tr('Best bone combo', 'Kombo tulang terbaik')}: ${_game.bestCombo}', 14,
-            color: Colors.white70),
+            color: kMuted),
       ],
       if (_game.newRecord) ...[
-        const SizedBox(height: 8),
-        gameLabel(tr('★ NEW HIGH SCORE! ★', '★ REKOR BARU! ★'), 16, color: kGold),
+        const SizedBox(height: 10),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+          decoration: BoxDecoration(
+            color: kInk,
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: gameLabel(tr('★ NEW HIGH SCORE! ★', '★ REKOR BARU! ★'), 16, color: kSun),
+        ),
       ],
       if (_game.overTime > 0.7) ...[
         const SizedBox(height: 14),
@@ -1098,31 +1158,37 @@ class _GameScreenState extends State<GameScreen>
           runSpacing: 10,
           alignment: WrapAlignment.center,
           children: [
-            FilledButton.icon(
+            ChunkyButton(
               onPressed: _openHowToPlay,
-              style: accentFilled,
-              icon: const Icon(Icons.replay),
-              label: Text(tr('RUN AGAIN', 'MAIN LAGI')),
+              icon: Icons.replay_rounded,
+              fontSize: 19,
+              label: tr('RUN AGAIN', 'MAIN LAGI'),
             ),
-            OutlinedButton.icon(
+            ChunkyButton(
               onPressed: _backToTitle,
-              style: outlinedOnDark,
-              icon: const Icon(Icons.home),
-              label: Text(tr('TITLE', 'MENU')),
+              color: Colors.white,
+              textColor: kBrown,
+              fontSize: 17,
+              icon: Icons.home_rounded,
+              label: tr('TITLE', 'MENU'),
             ),
             if (CloudSave.available)
-              OutlinedButton.icon(
+              ChunkyButton(
                 onPressed: _openLeaderboard,
-                style: outlinedOnDark,
-                icon: const Icon(Icons.leaderboard_rounded),
-                label: Text(tr('RANKS', 'PERINGKAT')),
+                color: kSun,
+                textColor: kBrown,
+                fontSize: 17,
+                icon: Icons.emoji_events_rounded,
+                label: tr('RANKS', 'PERINGKAT'),
               ),
             if (!kIsWeb)
-              OutlinedButton.icon(
+              ChunkyButton(
                 onPressed: _exitGame,
-                style: outlinedOnDark,
-                icon: const Icon(Icons.exit_to_app),
-                label: Text(tr('EXIT', 'KELUAR')),
+                color: Colors.white,
+                textColor: kBrown,
+                fontSize: 17,
+                icon: Icons.exit_to_app_rounded,
+                label: tr('EXIT', 'KELUAR'),
               ),
           ],
         ),
@@ -1131,7 +1197,7 @@ class _GameScreenState extends State<GameScreen>
             ctl(tr('Space = run again  •  Esc = title', 'Spasi = main lagi  •  Esc = menu'),
                 tr('Phone Back button = title', 'Tombol Kembali = menu')),
             13,
-            color: Colors.white70),
+            color: kMuted),
       ],
     ]);
   }
@@ -1141,26 +1207,27 @@ class _GameScreenState extends State<GameScreen>
       width: 92,
       padding: const EdgeInsets.symmetric(vertical: 8),
       decoration: BoxDecoration(
-        color: highlight ? const Color(0x33FFE066) : const Color(0x1AFFFFFF),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: highlight ? kGold : const Color(0x33FFFFFF)),
+        color: highlight ? const Color(0xFFFFF1B8) : kCreamDeep,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+            color: highlight ? const Color(0xFFE6B830) : const Color(0xFFE8C79C), width: 2),
       ),
       child: Column(
         children: [
-          Icon(icon, size: 18, color: kPeach),
+          Icon(icon, size: 18, color: kAccent),
           const SizedBox(height: 2),
           FittedBox(
             fit: BoxFit.scaleDown,
             child: Text(value,
                 style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 22,
-                    fontWeight: FontWeight.w900,
+                    fontFamily: kGameFont,
+                    color: kInk,
+                    fontSize: 24,
                     fontFeatures: _tabular)),
           ),
           Text(label,
               style: const TextStyle(
-                  color: Colors.white60,
+                  color: kMuted,
                   fontSize: 10.5,
                   fontWeight: FontWeight.w800,
                   letterSpacing: 1.2)),

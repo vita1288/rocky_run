@@ -31,3 +31,35 @@ external set _visibilityCallback(JSFunction? f);
 void onPageVisibility(void Function(bool hidden) cb) {
   _visibilityCallback = ((JSBoolean hidden) => cb(hidden.toDart)).toJS;
 }
+
+// ---- background music (Web Audio loop, see web/index.html) ----
+
+@JS('rrSfx.bgmLoad')
+external void _bgmLoad();
+
+@JS('rrSfx.bgmPlay')
+external JSBoolean _bgmPlay(JSNumber volume, JSBoolean restart);
+
+@JS('rrSfx.bgmPause')
+external void _bgmPause();
+
+@JS('rrSfx.bgmVolume')
+external void _bgmVolume(JSNumber volume);
+
+void webBgmLoad() {
+  if (_engine != null) _bgmLoad();
+}
+
+/// Returns false when Web Audio is not available (caller falls back).
+bool webBgmPlay(double volume, {bool restart = false}) {
+  if (_engine == null) return false;
+  return _bgmPlay(volume.toJS, restart.toJS).toDart;
+}
+
+void webBgmPause() {
+  if (_engine != null) _bgmPause();
+}
+
+void webBgmVolume(double volume) {
+  if (_engine != null) _bgmVolume(volume.toJS);
+}

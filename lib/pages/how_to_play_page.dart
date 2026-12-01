@@ -49,22 +49,22 @@ class _HowToPlayPageState extends State<HowToPlayPage>
         _Rule(ArtIcon(ArtKind.poodle, t), tr('Run!', 'Lari!'),
             tr('Rocky runs on his own and gets faster over time.',
                 'Rocky berlari sendiri dan makin cepat seiring waktu.')),
-        _Rule(const Icon(Icons.touch_app, size: 34, color: kPeach), tr('Jump', 'Lompat'),
+        _Rule(const Icon(Icons.touch_app, size: 34, color: kAccent), tr('Jump', 'Lompat'),
             ctl(
                 tr('Tap the screen, or press Space / ↑ / W.',
                     'Ketuk layar, atau tekan Spasi / ↑ / W.'),
                 tr('Tap anywhere on the screen.', 'Ketuk di mana saja pada layar.'))),
-        _Rule(const Icon(Icons.keyboard_double_arrow_up, size: 34, color: kPeach),
+        _Rule(const Icon(Icons.keyboard_double_arrow_up, size: 34, color: kAccent),
             tr('Double jump', 'Lompat ganda'),
             tr('Tap again while Rocky is in the air.',
                 'Ketuk lagi saat Rocky masih di udara.')),
-        _Rule(const Icon(Icons.height, size: 34, color: kPeach),
+        _Rule(const Icon(Icons.height, size: 34, color: kAccent),
             tr('High or low', 'Tinggi atau rendah'),
             tr('Hold for a high jump, quick tap for a short hop.',
                 'Tahan untuk lompat tinggi, ketuk cepat untuk lompat pendek.')),
-        _Rule(ArtIcon(ArtKind.rock, t), tr('Dodge the rocks', 'Hindari batu'),
-            tr('You have 3 hearts. Each rock bump costs one; lose all 3 and it\'s game over.',
-                'Kamu punya 3 nyawa. Tiap menabrak batu berkurang satu; habis semua, kalah.')),
+        _Rule(ArtIcon(ArtKind.rock, t), tr('Dodge the obstacles', 'Hindari rintangan'),
+            tr('Rocks, hydrants, bath buckets, sleeping cats and food bowls. You have 3 hearts; each bump costs one.',
+                'Batu, hidran, ember mandi, kucing tidur dan mangkuk makan. Kamu punya 3 nyawa; tiap menabrak berkurang satu.')),
         _Rule(ArtIcon(ArtKind.bird, t), tr('Watch the birds', 'Awas burung'),
             tr('From 1200 points birds fly at head height. Stay on the ground to run under them, or double jump over.',
                 'Mulai 1200 poin burung terbang setinggi kepala. Tetap di tanah untuk lewat di bawahnya, atau lompat ganda.')),
@@ -80,7 +80,7 @@ class _HowToPlayPageState extends State<HowToPlayPage>
         _Rule(ArtIcon(ArtKind.heart, t), tr('Extra heart', 'Nyawa tambahan'),
             tr('Gives back a lost heart (or +100 points when all 3 are full).',
                 'Mengembalikan 1 nyawa (atau +100 poin kalau nyawa masih penuh).')),
-        _Rule(const Icon(Icons.landscape, size: 34, color: kPeach),
+        _Rule(const Icon(Icons.landscape, size: 34, color: kAccent),
             tr('New worlds', 'Dunia baru'),
             tr('Every 1500 points: Sunny Meadow, Autumn Woods, Sunset Valley, Starry Night.',
                 'Tiap 1500 poin: Padang Cerah, Hutan Musim Gugur, Lembah Senja, Malam Berbintang.')),
@@ -92,18 +92,18 @@ class _HowToPlayPageState extends State<HowToPlayPage>
             tr('Finish line: 999,999', 'Garis finis: 999.999'),
             tr('Reach 999,999 points and you win the run!',
                 'Capai 999.999 poin dan kamu menang!')),
-        _Rule(const Icon(Icons.leaderboard_rounded, size: 32, color: kPeach),
+        _Rule(const Icon(Icons.leaderboard_rounded, size: 32, color: kAccent),
             tr('Leaderboard', 'Papan peringkat'),
             tr('Sign in with Google (optional) to save your best score and compete with other players.',
                 'Masuk dengan Google (opsional) untuk menyimpan skor terbaik dan bersaing dengan pemain lain.')),
-        _Rule(const Icon(Icons.pause_circle_outline, size: 34, color: kPeach),
+        _Rule(const Icon(Icons.pause_circle_outline, size: 34, color: kAccent),
             tr('Pause', 'Jeda'),
             ctl(
                 tr('Esc or leaving the game pauses the run. Tap / Space to continue.',
                     'Esc atau keluar dari game menjeda permainan. Ketuk / Spasi untuk lanjut.'),
                 tr('Back button or leaving the app pauses the run. Tap to continue.',
                     'Tombol Kembali atau keluar dari aplikasi menjeda permainan. Ketuk untuk lanjut.'))),
-        _Rule(const Icon(Icons.settings, size: 32, color: kPeach),
+        _Rule(const Icon(Icons.settings, size: 32, color: kAccent),
             tr('Sound & language', 'Suara & bahasa'),
             ctl(
                 tr('Open ⚙ Settings from the title screen. M = quick mute.',
@@ -120,7 +120,7 @@ class _HowToPlayPageState extends State<HowToPlayPage>
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [Color(0xFF3A1C14), Color(0xFF5A2618)],
+            colors: [kCream, kCreamDeep],
           ),
         ),
         child: Stack(
@@ -158,10 +158,10 @@ class _HowToPlayPageState extends State<HowToPlayPage>
             children: [
               _closeButton(),
               Expanded(
-                child: gameLabel(tr('HOW TO PLAY', 'CARA BERMAIN'), compact ? 22 : 28,
-                    color: kPeach),
+                child: gameLabel(tr('HOW TO PLAY', 'CARA BERMAIN'), compact ? 24 : 30,
+                    color: kAccent, outline: true),
               ),
-              const SizedBox(width: 48), // balances the ✕ button
+              const SizedBox(width: 54), // balances the ✕ button
             ],
           ),
         ),
@@ -212,14 +212,7 @@ class _HowToPlayPageState extends State<HowToPlayPage>
               constraints: const BoxConstraints(maxWidth: 1060),
               child: Container(
                 padding: const EdgeInsets.fromLTRB(28, 28, 32, 28),
-                decoration: BoxDecoration(
-                  color: const Color(0xCC2B1712),
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: kAccent, width: 3),
-                  boxShadow: const [
-                    BoxShadow(color: Color(0x66000000), blurRadius: 24, offset: Offset(0, 10)),
-                  ],
-                ),
+                decoration: creamPanel(radius: 28, border: 4, base: 8),
                 child: Row(
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
@@ -236,13 +229,15 @@ class _HowToPlayPageState extends State<HowToPlayPage>
                                   size: const Size(230, 190)),
                             ),
                             const SizedBox(height: 10),
-                            gameLabel(tr('HOW TO PLAY', 'CARA BERMAIN'), 30, color: kPeach),
+                            gameLabel(tr('HOW TO PLAY', 'CARA BERMAIN'), 32,
+                                color: kAccent, outline: true),
                             const SizedBox(height: 6),
                             Text(
                               tr('Help Rocky dodge the rocks!',
                                   'Bantu Rocky menghindari batu!'),
                               textAlign: TextAlign.center,
-                              style: const TextStyle(color: Colors.white70, fontSize: 14),
+                              style: const TextStyle(
+                                  color: kMuted, fontSize: 14, fontWeight: FontWeight.w700),
                             ),
                             const SizedBox(height: 20),
                             SizedBox(width: double.infinity, child: _runButton()),
@@ -254,7 +249,7 @@ class _HowToPlayPageState extends State<HowToPlayPage>
                         ),
                       ),
                       const SizedBox(width: 28),
-                      Container(width: 1, height: 400, color: const Color(0x26FFFFFF)),
+                      Container(width: 2, height: 400, color: const Color(0xFFEAD3B4)),
                       const SizedBox(width: 28),
                       // right: the rules in two columns
                       Expanded(
@@ -282,45 +277,46 @@ class _HowToPlayPageState extends State<HowToPlayPage>
         final t = _clock.value * 600; // seconds
         return Wrap(
           spacing: spacing,
-          runSpacing: 4,
+          runSpacing: 10,
           children: [for (final r in _rules(t)) _RuleRow(r, width: colW)],
         );
       },
     );
   }
 
-  Widget _closeButton() => IconButton(
-        onPressed: _exit,
-        icon: const Icon(Icons.close, color: Colors.white),
-        tooltip: ctl(tr('Exit (Esc)', 'Keluar (Esc)'), tr('Exit', 'Keluar')),
-      );
-
-  Widget _backButton() => OutlinedButton.icon(
-        onPressed: _exit,
-        style: outlinedOnDark.copyWith(
-          padding: const WidgetStatePropertyAll(
-              EdgeInsets.symmetric(horizontal: 20, vertical: 14)),
+  Widget _closeButton() => Padding(
+        padding: const EdgeInsets.all(6),
+        child: ChunkyIconButton(
+          onPressed: _exit,
+          icon: Icons.close_rounded,
+          size: 42,
+          color: Colors.white,
+          tooltip: ctl(tr('Exit (Esc)', 'Keluar (Esc)'), tr('Exit', 'Keluar')),
         ),
-        icon: const Icon(Icons.arrow_back),
-        label: Text(tr('BACK', 'KEMBALI')),
       );
 
-  Widget _runButton() => FilledButton.icon(
+  Widget _backButton() => ChunkyButton(
+        onPressed: _exit,
+        color: Colors.white,
+        textColor: kBrown,
+        fontSize: 17,
+        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 11),
+        icon: Icons.arrow_back_rounded,
+        label: tr('BACK', 'KEMBALI'),
+      );
+
+  Widget _runButton() => ChunkyButton(
         onPressed: _run,
-        style: accentFilled.copyWith(
-          padding: const WidgetStatePropertyAll(
-              EdgeInsets.symmetric(horizontal: 28, vertical: 14)),
-          textStyle: const WidgetStatePropertyAll(
-              TextStyle(fontSize: 18, fontWeight: FontWeight.w900, letterSpacing: 1)),
-        ),
-        icon: const Icon(Icons.pets),
-        label: Text(tr("LET'S RUN!", 'AYO LARI!')),
+        fontSize: 20,
+        padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 11),
+        icon: Icons.pets,
+        label: tr("LET'S RUN!", 'AYO LARI!'),
       );
 
   Widget _credit() => Text(
         tr('Created by Vitashopper', 'Dibuat oleh Vitashopper'),
         style: const TextStyle(
-            color: kPeach, fontSize: 12.5, fontStyle: FontStyle.italic, letterSpacing: 0.8),
+            color: kMuted, fontSize: 12.5, fontWeight: FontWeight.w700, letterSpacing: 0.6),
       );
 }
 
@@ -330,7 +326,7 @@ class _PawPatternPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final paint = Paint()..color = const Color(0x0FFFFFFF);
+    final paint = Paint()..color = const Color(0x105A2E1C);
     const step = 120.0;
     var row = 0;
     for (double y = 40; y < size.height + step; y += step * 0.75, row++) {
@@ -368,11 +364,25 @@ class _RuleRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return SizedBox(
       width: width,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(8, 8, 12, 8),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: const Color(0xFFEAD3B4), width: 2),
+        ),
         child: Row(
           children: [
-            SizedBox(width: 56, height: 42, child: Center(child: rule.icon)),
+            Container(
+              width: 62,
+              height: 50,
+              decoration: BoxDecoration(
+                color: kCreamDeep,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: kBrown, width: 2),
+              ),
+              child: Center(child: rule.icon),
+            ),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -380,9 +390,10 @@ class _RuleRow extends StatelessWidget {
                 children: [
                   Text(rule.title,
                       style: const TextStyle(
-                          color: Colors.white, fontSize: 15.5, fontWeight: FontWeight.w900)),
+                          fontFamily: kGameFont, color: kInk, fontSize: 16, letterSpacing: 0.4)),
                   Text(rule.text,
-                      style: const TextStyle(color: Colors.white70, fontSize: 13)),
+                      style: const TextStyle(
+                          color: kMuted, fontSize: 13, fontWeight: FontWeight.w600, height: 1.3)),
                 ],
               ),
             ),

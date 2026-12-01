@@ -1,7 +1,7 @@
 name: rocky_run
 description: Rocky Run - an endless runner starring a red toy poodle.
 publish_to: 'none'
-version: 1.1.0+2
+version: 1.2.0+3
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
@@ -30,3 +30,8 @@ flutter:
   assets:
     - assets/audio/
     - assets/sprites/
+  # Game display font (SIL Open Font License, see assets/fonts/OFL-LilitaOne.txt)
+  fonts:
+    - family: LilitaOne
+      fonts:
+        - asset: assets/fonts/LilitaOne-Regular.ttf

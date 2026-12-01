@@ -37,6 +37,10 @@ class GameAudio {
 
   bool get _bgmAllowed => !muted && bgmOn;
 
+  /// Web: the music is looped with Web Audio (web/index.html). HTML <audio>
+  /// went silent in the installed PWA and stuttered on iPhone Safari.
+  bool get _webBgm => kIsWeb && webSfxAvailable();
+
   /// True while the music is supposed to be playing (a run is in progress).
   /// If the player stops on its own while this is set, it is resumed.
   bool _wantBgm = false;
@@ -77,7 +81,8 @@ class GameAudio {
       // (HTML <audio> takes ~0.2 s to start on iPhone Safari and froze the
       // game on every jump / bone.)
       if (kIsWeb) webSfxLoad(_sfxNames);
-      final loads = <Future<void>>[_load(_bgm, 'bgm')];
+      if (_webBgm) webBgmLoad();
+      final loads = <Future<void>>[if (!_webBgm) _load(_bgm, 'bgm')];
       for (final name in _sfxNames) {
         final p = AudioPlayer(playerId: 'sfx_$name');
         if (!kIsWeb) await p.setPlayerMode(PlayerMode.lowLatency);
@@ -131,10 +136,19 @@ class GameAudio {
     if (kIsWeb && webSfxPlay(name, v)) return; // instant, no stutter
     try {
       if (!kIsWeb) {
-        // Android / Windows low-latency players (SoundPool): play the asset
-        // directly. SoundPool keeps it loaded, so this is instant, while
-        // "seek + resume" is not supported in this mode and stayed silent.
-        await p.play(AssetSource('audio/$name.wav'), volume: v);
+        // Android low-latency players (SoundPool) never report that a sound
+        // finished, so the player stays "playing" and the next play()/resume()
+        // is ignored (the jump sound went silent after the first jump).
+        // stop() clears that state and the old stream; resume() then starts
+        // a fresh stream of the already-loaded sound.
+        if (_ready.contains(name)) {
+          await p.stop();
+          await p.setVolume(v);
+          await p.resume();
+        } else {
+          await p.play(AssetSource('audio/$name.wav'), volume: v);
+          _ready.add(name);
+        }
       } else if (!_ready.contains(name)) {
         // Not loaded yet (browser held back the preload): load + play once,
         // inside the tap. After this the file stays loaded in the player.
@@ -156,6 +170,7 @@ class GameAudio {
   Future<void> startBgm() async {
     if (!_bgmAllowed) return;
     _wantBgm = true;
+    if (_webBgm && webBgmPlay(bgmVolume)) return;
     try {
       if (!_bgmStarted) {
         _bgmStarted = true;
@@ -172,6 +187,10 @@ class GameAudio {
 
   Future<void> pauseBgm() async {
     _wantBgm = false; // set before pausing so the safety net does not undo it
+    if (_webBgm) {
+      webBgmPause();
+      return;
+    }
     try {
       await _bgm.pause();
     } catch (_) {}
@@ -180,6 +199,7 @@ class GameAudio {
   Future<void> restartBgm() async {
     if (!_bgmAllowed) return;
     _wantBgm = true;
+    if (_webBgm && webBgmPlay(bgmVolume, restart: true)) return;
     try {
       if (!_bgmStarted) {
         _bgmStarted = true;
@@ -202,6 +222,7 @@ class GameAudio {
 
   Future<void> setBgmVolume(double v) async {
     bgmVolume = v;
+    if (_webBgm) webBgmVolume(v);
     try {
       await _bgm.setVolume(v);
     } catch (_) {}

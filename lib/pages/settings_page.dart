@@ -120,7 +120,7 @@ class _SettingsPageState extends State<SettingsPage> {
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: [Color(0xFF6EC3F0), Color(0xFFBDE6F7), Color(0xFFFFE6BF)],
+              colors: [kCream, kCreamDeep],
             ),
           ),
           child: SafeArea(
@@ -174,21 +174,18 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Widget _topBar() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 4, 12, 4),
+      padding: const EdgeInsets.fromLTRB(10, 8, 12, 6),
       child: Row(
         children: [
-          IconButton(
+          ChunkyIconButton(
             onPressed: _back,
-            icon: const Icon(Icons.arrow_back_rounded, color: kInk),
+            icon: Icons.arrow_back_rounded,
+            size: 42,
+            color: Colors.white,
             tooltip: ctl(tr('Back (Esc)', 'Kembali (Esc)'), tr('Back', 'Kembali')),
           ),
-          const SizedBox(width: 4),
           Expanded(
-            child: Text(
-              tr('Settings', 'Pengaturan'),
-              style: const TextStyle(
-                  color: kInk, fontSize: 24, fontWeight: FontWeight.w900),
-            ),
+            child: gameLabel(tr('Settings', 'Pengaturan'), 30, color: kAccent, outline: true),
           ),
           const ArtIcon(ArtKind.poodle, 0, size: Size(54, 46)),
         ],
@@ -202,11 +199,10 @@ class _SettingsPageState extends State<SettingsPage> {
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
       decoration: BoxDecoration(
-        color: const Color(0xF2FFFFFF),
+        color: Colors.white,
         borderRadius: BorderRadius.circular(18),
-        boxShadow: const [
-          BoxShadow(color: Color(0x22000000), blurRadius: 10, offset: Offset(0, 4)),
-        ],
+        border: Border.all(color: kBrown, width: 3),
+        boxShadow: const [BoxShadow(color: kBrown, offset: Offset(0, 4))],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -214,12 +210,9 @@ class _SettingsPageState extends State<SettingsPage> {
           Row(children: [
             Icon(icon, color: kAccent, size: 20),
             const SizedBox(width: 8),
-            Text(title.toUpperCase(),
+            Text(title,
                 style: const TextStyle(
-                    color: kAccent,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 1.4)),
+                    fontFamily: kGameFont, color: kInk, fontSize: 17, letterSpacing: 0.4)),
           ]),
           const SizedBox(height: 6),
           child,

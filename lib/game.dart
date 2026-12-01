@@ -10,8 +10,12 @@ enum RockKind { small, big, pair, tall }
 /// Floating pick-ups: an extra heart, a shield bubble and a bone magnet.
 enum PowerKind { heart, shield, magnet }
 
+/// How an obstacle looks. The hitbox always comes from its [RockKind], so a
+/// hydrant jumps exactly like a tall rock, a sleeping cat like a rock pair.
+enum ObstacleSkin { rock, hydrant, bucket, cat, bowl }
+
 class Rock {
-  Rock(this.x, this.kind, this.seed)
+  Rock(this.x, this.kind, this.seed, {this.skin = ObstacleSkin.rock})
       : w = switch (kind) {
           RockKind.small => 34,
           RockKind.big => 48,
@@ -28,6 +32,7 @@ class Rock {
   double x;
   final RockKind kind;
   final int seed;
+  final ObstacleSkin skin;
   final double w;
   final double h;
 
@@ -573,7 +578,7 @@ class RockyRunGame {
     if (speed > 520) kinds.add(RockKind.tall);
     if (hardMode) kinds.addAll([RockKind.tall, RockKind.big, RockKind.pair]);
     final kind = kinds[rng.nextInt(kinds.length)];
-    final rock = Rock(size.width + 20, kind, rng.nextInt(8));
+    final rock = Rock(size.width + 20, kind, rng.nextInt(8), skin: _skinFor(kind));
     rocks.add(rock);
     // Sometimes an arc of bones over the rock rewards a clean jump.
     if (rng.nextDouble() < 0.28 && _nextBoneIn > 200) {
@@ -584,9 +589,22 @@ class RockyRunGame {
     // Still clearable with one well-timed jump, or a double jump.
     if (hardMode && rng.nextDouble() < 0.55) {
       final second = [RockKind.small, RockKind.big][rng.nextInt(2)];
-      rocks.add(Rock(size.width + 20 + speed * 0.42, second, rng.nextInt(8)));
+      rocks.add(Rock(size.width + 20 + speed * 0.42, second, rng.nextInt(8),
+          skin: _skinFor(second)));
       _nextRockIn += speed * 0.42;
     }
+  }
+
+  /// About 2 in 5 obstacles are dog-world objects instead of rocks; each one
+  /// matches the size of the rock kind it replaces.
+  ObstacleSkin _skinFor(RockKind kind) {
+    if (rng.nextDouble() >= 0.4) return ObstacleSkin.rock;
+    return switch (kind) {
+      RockKind.small => ObstacleSkin.bowl,
+      RockKind.big => ObstacleSkin.bucket,
+      RockKind.pair => ObstacleSkin.cat,
+      RockKind.tall => ObstacleSkin.hydrant,
+    };
   }
 
   /// Five bones following a jump's curve, centred on [cx].

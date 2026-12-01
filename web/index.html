@@ -50,6 +50,22 @@
     }
   </style>
   <script>
+    // Phones: draw the game at most 2x pixel density. iPhones report 3x,
+    // which makes Flutter render 2.25x more pixels for no visible gain and
+    // made iPhone Safari stutter. Desktop screens are left as they are.
+    (function () {
+      var touch = (navigator.maxTouchPoints || 0) > 0;
+      var real = window.devicePixelRatio || 1;
+      if (touch && real > 2) {
+        try {
+          Object.defineProperty(window, 'devicePixelRatio', {
+            get: function () { return 2; }, configurable: true
+          });
+        } catch (e) {}
+      }
+    })();
+  </script>
+  <script>
     // iOS Safari ignores user-scalable=no, so block its zoom gestures directly.
     (function () {
       var stop = function (e) { e.preventDefault(); };
@@ -116,11 +132,72 @@
         src.start(0);
         return true;
       }
+      // ---- background music (Web Audio, looping) ----
+      // HTML <audio> music went silent in the installed PWA and stuttered on
+      // iPhone Safari, so the music is decoded once and looped here too.
+      var bgmBuf = null, bgmSrc = null, bgmGain = null, bgmVol = 0.5;
+      var bgmOffset = 0, bgmStartedAt = 0, bgmWant = false, bgmLoading = false;
+      function bgmLoad() {
+        var c = context();
+        if (!c || bgmBuf || bgmLoading) return;
+        bgmLoading = true;
+        fetch('assets/assets/audio/bgm.wav')
+          .then(function (r) { return r.arrayBuffer(); })
+          .then(function (data) {
+            return new Promise(function (ok, fail) { c.decodeAudioData(data, ok, fail); });
+          })
+          .then(function (buf) { bgmBuf = buf; if (bgmWant) bgmStart(); })
+          .catch(function () { bgmLoading = false; });
+      }
+      function bgmStop() {
+        if (!bgmSrc) return;
+        try { bgmSrc.stop(0); } catch (e) {}
+        bgmSrc.disconnect();
+        bgmSrc = null;
+      }
+      function bgmStart() {
+        var c = context();
+        if (!c || !bgmBuf) return;
+        if (c.state !== 'running') c.resume();
+        bgmStop();
+        if (!bgmGain) { bgmGain = c.createGain(); bgmGain.connect(c.destination); }
+        bgmGain.gain.value = bgmVol;
+        bgmSrc = c.createBufferSource();
+        bgmSrc.buffer = bgmBuf;
+        bgmSrc.loop = true;
+        bgmSrc.connect(bgmGain);
+        bgmOffset = bgmOffset % bgmBuf.duration;
+        bgmSrc.start(0, bgmOffset);
+        bgmStartedAt = c.currentTime - bgmOffset;
+      }
+      function bgmPlay(volume, restart) {
+        if (!context()) return false;
+        bgmVol = volume;
+        bgmWant = true;
+        if (restart) bgmOffset = 0;
+        if (bgmBuf) bgmStart(); else bgmLoad();
+        return true;
+      }
+      function bgmPause() {
+        bgmWant = false;
+        if (bgmSrc && ctx && bgmBuf) {
+          bgmOffset = (ctx.currentTime - bgmStartedAt) % bgmBuf.duration;
+        }
+        bgmStop();
+      }
+      function bgmVolume(v) {
+        bgmVol = v;
+        if (bgmGain) bgmGain.gain.value = v;
+      }
+      // iPhone: play through the ring/silent switch like a game, not as a
+      // muted "ambient" web sound (Safari 17+).
+      try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+
       // Tab hidden / app minimised: silence sound effects and tell the game
       // (it pauses the run and the music).
       function visibility() {
         var hidden = document.visibilityState === 'hidden';
-        if (ctx) { hidden ? ctx.suspend() : null; }
+        if (ctx) { if (hidden) ctx.suspend(); }
         if (typeof window.rrOnVisibility === 'function') window.rrOnVisibility(hidden);
       }
       document.addEventListener('visibilitychange', visibility);
@@ -128,7 +205,8 @@
         if (typeof window.rrOnVisibility === 'function') window.rrOnVisibility(true);
         if (ctx) ctx.suspend();
       });
-      return { load: load, play: play };
+      return { load: load, play: play, bgmLoad: bgmLoad, bgmPlay: bgmPlay,
+               bgmPause: bgmPause, bgmVolume: bgmVolume };
     })();
     window.rrOnVisibility = null; // set by the game (lib/web_sfx_web.dart)
   </script>

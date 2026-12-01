@@ -60,7 +60,7 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [Color(0xFF3A1C14), Color(0xFF5A2618)],
+            colors: [kCream, kCreamDeep],
           ),
         ),
         child: SafeArea(
@@ -79,21 +79,25 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
                 child: Column(
                   children: [
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(4, 4, 4, 0),
+                      padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
                       child: Row(
                         children: [
-                          IconButton(
+                          ChunkyIconButton(
                             onPressed: _back,
-                            icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+                            icon: Icons.arrow_back_rounded,
+                            size: 42,
+                            color: Colors.white,
                             tooltip: tr('Back', 'Kembali'),
                           ),
                           Expanded(
-                            child: gameLabel(tr('LEADERBOARD', 'PAPAN PERINGKAT'), 24,
-                                color: kGold),
+                            child: gameLabel(tr('LEADERBOARD', 'PAPAN PERINGKAT'), 28,
+                                color: kSun, outline: true),
                           ),
-                          IconButton(
+                          ChunkyIconButton(
                             onPressed: _load,
-                            icon: const Icon(Icons.refresh_rounded, color: Colors.white),
+                            icon: Icons.refresh_rounded,
+                            size: 42,
+                            color: Colors.white,
                             tooltip: tr('Refresh', 'Muat ulang'),
                           ),
                         ],
@@ -117,10 +121,10 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.wifi_off_rounded, color: Colors.white54, size: 40),
+            const Icon(Icons.wifi_off_rounded, color: kMuted, size: 40),
             const SizedBox(height: 8),
             Text(tr('Couldn\'t load the leaderboard.', 'Papan peringkat gagal dimuat.'),
-                style: const TextStyle(color: Colors.white70)),
+                style: const TextStyle(color: kMuted, fontWeight: FontWeight.w700)),
             const SizedBox(height: 10),
             FilledButton(
               onPressed: _load,
@@ -133,12 +137,12 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
     }
     final top = _top;
     if (top == null) {
-      return const Center(child: CircularProgressIndicator(color: kPeach));
+      return const Center(child: CircularProgressIndicator(color: kAccent));
     }
     if (top.isEmpty) {
       return Center(
         child: Text(tr('No scores yet. Be the first!', 'Belum ada skor. Jadilah yang pertama!'),
-            style: const TextStyle(color: Colors.white70, fontSize: 15)),
+            style: const TextStyle(color: kMuted, fontSize: 15, fontWeight: FontWeight.w700)),
       );
     }
     final me = CloudSave.user?.uid;
@@ -150,40 +154,44 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
   }
 
   Widget _row(int rank, LeaderEntry e, bool isMe) {
-    const medals = [Color(0xFFFFD54F), Color(0xFFCFD8DC), Color(0xFFE0A06A)];
+    const medals = [Color(0xFFFFD54F), Color(0xFFDDE3E7), Color(0xFFE8A86A)];
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 4),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      padding: const EdgeInsets.fromLTRB(6, 6, 14, 6),
       decoration: BoxDecoration(
-        color: isMe ? const Color(0x40FFE066) : const Color(0x1AFFFFFF),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: isMe ? kGold : const Color(0x26FFFFFF), width: isMe ? 2 : 1),
-        boxShadow: const [BoxShadow(color: Color(0x40000000), offset: Offset(0, 3))],
+        color: isMe ? const Color(0xFFFFF1B8) : Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+            color: isMe ? kBrown : const Color(0xFFEAD3B4), width: isMe ? 3 : 2),
       ),
       child: Row(
         children: [
-          SizedBox(
-            width: 36,
-            child: rank <= 3
-                ? Icon(Icons.emoji_events, color: medals[rank - 1], size: 26)
-                : Text('#$rank',
-                    style: const TextStyle(
-                        color: Colors.white70, fontSize: 15, fontWeight: FontWeight.w800)),
+          Container(
+            width: 32,
+            height: 32,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: rank <= 3 ? medals[rank - 1] : kCreamDeep,
+              shape: BoxShape.circle,
+              border: Border.all(color: kBrown, width: 2.5),
+            ),
+            child: Text('$rank',
+                style: const TextStyle(fontFamily: kGameFont, color: kInk, fontSize: 15)),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 12),
           Expanded(
             child: Text(isMe ? '${e.name} (${tr('you', 'kamu')})' : e.name,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                    color: Colors.white,
+                    color: kInk,
                     fontSize: 16,
-                    fontWeight: isMe ? FontWeight.w900 : FontWeight.w700)),
+                    fontWeight: isMe ? FontWeight.w900 : FontWeight.w800)),
           ),
           Text('${e.score}',
               style: const TextStyle(
-                  color: kPeach,
-                  fontSize: 18,
-                  fontWeight: FontWeight.w900,
+                  fontFamily: kGameFont,
+                  color: kInk,
+                  fontSize: 20,
                   fontFeatures: [FontFeature.tabularFigures()])),
         ],
       ),
@@ -197,14 +205,15 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
       margin: const EdgeInsets.fromLTRB(16, 4, 16, 14),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: const Color(0xCC2B1712),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: kAccent, width: 2),
+        color: kInk,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: kBrown, width: 3),
+        boxShadow: const [BoxShadow(color: Color(0xFF2A120C), offset: Offset(0, 4))],
       ),
       child: signedIn
           ? Row(
               children: [
-                const Icon(Icons.person_pin, color: kPeach),
+                const Icon(Icons.pets, color: kSun),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -212,7 +221,7 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
                         ? tr('Play a run to get on the board!', 'Main dulu untuk masuk papan!')
                         : '${tr('Your rank', 'Peringkatmu')}: #$_rank',
                     style: const TextStyle(
-                        color: Colors.white, fontSize: 15, fontWeight: FontWeight.w800),
+                        fontFamily: kGameFont, color: kCream, fontSize: 16),
                   ),
                 ),
                 Text('${tr('Best', 'Terbaik')} ${widget.myBest}',
