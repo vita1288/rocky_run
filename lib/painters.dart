@@ -285,6 +285,7 @@ class GamePainter extends CustomPainter {
             ui.PlatformDispatcher.instance.views.first.devicePixelRatio)
         .clamp(0.5, 2.0)
         .toDouble();
+    _stripsBuilt = 0;
     final ws = g.worldScroll;
     final h = size.height;
     _layer(canvas, 'clouds', size, gy, ws * 0.06, h * 0.10 - 45, h * 0.36 + 45,
@@ -470,6 +471,7 @@ class GamePainter extends CustomPainter {
   static double _stripPxUsed = -1;
   static final Paint _stripPaint = Paint()..filterQuality = FilterQuality.low;
   static const double _stripMargin = 220;
+  static int _stripsBuilt = 0; // strips drawn in the current frame
 
   void _layer(Canvas c, String name, Size s, double gy, double off, double top,
       double bottom, void Function(Canvas k, Size ks, double koff, SceneTheme t) draw) {
@@ -488,28 +490,39 @@ class GamePainter extends CustomPainter {
     final px = min(_stripPx, 8000 / stripW);
     final dst = Rect.fromLTWH(left - off, top, stripW, bottom - top);
 
+    ui.Image build(int world, int idx) {
+      final l = idx * step - _stripMargin;
+      final rec = ui.PictureRecorder();
+      final k = Canvas(rec);
+      k.scale(px);
+      k.translate(0, -top);
+      draw(k, Size(stripW, s.height), l, SceneTheme.worlds[world]);
+      final pic = rec.endRecording();
+      final img = pic.toImageSync(
+          max(1, (stripW * px).ceil()), max(1, ((bottom - top) * px).ceil()));
+      pic.dispose();
+      _stripsBuilt++;
+      return img;
+    }
+
+    // strips behind the current one are no longer needed
+    void retire(String prefix) {
+      for (final k in _strips.keys.where((k) => k.startsWith(prefix)).toList()) {
+        if (int.parse(k.substring(prefix.length)) < n) _retired.add(_strips.remove(k)!);
+      }
+      // Old strips are freed a little later (never while still on screen).
+      while (_retired.length > 16) {
+        _retired.removeAt(0).dispose();
+      }
+    }
+
     void one(int world, double alpha) {
-      final key = '$name|$world|$n';
-      var img = _strips[key];
+      final prefix = '$name|$world|';
+      var img = _strips['$prefix$n'];
       if (img == null) {
-        final prefix = '$name|$world|';
-        for (final k in _strips.keys.where((k) => k.startsWith(prefix)).toList()) {
-          _retired.add(_strips.remove(k)!);
-        }
-        // Old strips are freed a little later (never while still on screen).
-        while (_retired.length > 16) {
-          _retired.removeAt(0).dispose();
-        }
-        final rec = ui.PictureRecorder();
-        final k = Canvas(rec);
-        k.scale(px);
-        k.translate(0, -top);
-        draw(k, Size(stripW, s.height), left, SceneTheme.worlds[world]);
-        final pic = rec.endRecording();
-        img = pic.toImageSync(
-            max(1, (stripW * px).ceil()), max(1, ((bottom - top) * px).ceil()));
-        pic.dispose();
-        _strips[key] = img;
+        retire(prefix);
+        img = build(world, n);
+        _strips['$prefix$n'] = img;
       }
       _stripPaint.color = Color.fromRGBO(0, 0, 0, alpha);
       c.drawImageRect(
@@ -517,6 +530,13 @@ class GamePainter extends CustomPainter {
           Rect.fromLTWH(0, 0, img.width.toDouble(), img.height.toDouble()),
           dst,
           _stripPaint);
+      // Draw the next strip ahead of time (at most one per frame), so the
+      // switch to it never costs a frame.
+      if (_stripsBuilt == 0 && off - n * step > step * 0.4 &&
+          !_strips.containsKey('$prefix${n + 1}')) {
+        retire(prefix);
+        _strips['$prefix${n + 1}'] = build(world, n + 1);
+      }
     }
 
     one(_blendA, 1);
